@@ -31,9 +31,8 @@ public final class MainActivity extends Activity {
     private Button orb;
     private TextToSpeech tts;
     private SpeechRecognizer recognizer;
-    private VoiceRouter.Command pending;
     private boolean foreground=false,settings=false,listening=false,speaking=false,ttsReady=false,externalVoice=false,requestingMic=false;
-    private int speechGeneration=0,recognitionGeneration=0,retries=0,recognitionAttempts=0;
+    private int speechGeneration=0,recognitionGeneration=0,recognitionAttempts=0;
     private static final long INITIAL_LISTEN_MS=15000, SPEECH_LIMIT_MS=45000;
     private long listeningStarted=0,callRequestedAt=0;
     private boolean requestingCall=false,voiceResultPending=false;
@@ -142,7 +141,7 @@ public final class MainActivity extends Activity {
     }
     private void status(String value){lastStatus=value;if(diagnostic!=null&&!settings)diagnostic.setText(value);}
     private void home(boolean clearTranscript){
-        cancelRecognition();stopSpeech();pending=null;page="home";retries=0;recognitionAttempts=0;listeningStarted=0;
+        cancelRecognition();stopSpeech();page="home";recognitionAttempts=0;listeningStarted=0;
         if(clearTranscript){lastHeard="";lastStatus="";}
         if(settings)return;
         String name=data.elder();
@@ -156,7 +155,7 @@ public final class MainActivity extends Activity {
         if(recorder!=null){finishRecording(true);return;}
         if(speaking||externalVoice||requestingCall||voiceResultPending)return; // avoid capturing our own voice
         if(listening){cancelRecognition();home(false);return;}
-        if(page.equals("home")){page="listen";pending=null;retries=0;lastHeard="";lastStatus="";}
+        if(page.equals("home")){page="listen";lastHeard="";lastStatus="";}
         listeningStarted=0;recognitionAttempts=0;
         startRecognition();
     }
@@ -329,7 +328,7 @@ public final class MainActivity extends Activity {
         // A completed, unrecognised command is different from silence. Show
         // a short, quiet instruction and wait for the next deliberate tap.
         cancelRecognition();listeningStarted=0;recognitionAttempts=0;
-        if(pending==null){home(false);}else if(++retries>1){home(false);}
+        home(false);
         status(prompt);
     }
     private void applyVoice(){
@@ -388,14 +387,6 @@ public final class MainActivity extends Activity {
         lastHeard=nonempty.get(0);
         status("");heard.setText(l("విన్న మాట: ","सुना: ","Heard: ")+lastHeard);
         if(VoiceRouter.isReplay(lastHeard)&&!lastPrompt.isEmpty()){speak(lastPrompt,this::startRecognition,false);return;}
-        if(pending!=null){
-            VoiceRouter.Kind decision=VoiceRouter.confirmAlternatives(nonempty,pending.kind);
-            if(decision==VoiceRouter.Kind.REJECT){home(false);speak(l("సరే అండి, ఆపేశా.","ठीक है जी।","Okay, canceled."),null,false);return;}
-            if(decision==VoiceRouter.Kind.CONFIRM){
-                VoiceRouter.Command approved=pending;pending=null;retries=0;execute(approved);return;
-            }
-            retry(l("ఈ పని చేయమంటారా, వద్దా? స్క్రీన్ మీద ఉన్న మాట చెప్పండి.","करना है या नहीं? स्क्रीन पर लिखा जवाब बोलिए।","Please say the exact confirmation or cancellation shown."));return;
-        }
         VoiceRouter.Command command=VoiceRouter.finalCommand(nonempty,confidence,apps,data.contacts());
         if(command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS){
             retry(command.kind==VoiceRouter.Kind.AMBIGUOUS?
@@ -403,7 +394,6 @@ public final class MainActivity extends Activity {
                 l("మళ్లీ మైక్ తాకి ఏం చేయాలో చెప్పండి.","फिर माइक छूकर बताइए क्या करना है।","Tap the mic and say what to do."));
             return;
         }
-        retries=0;
         switch(command.kind){
             case START: page="listen";startRecognition();break;
             case STOP:home(false);speak(l("సరే అండి.","ठीक है जी।","Okay."),null,false);break;
@@ -438,8 +428,7 @@ public final class MainActivity extends Activity {
         String number=data.phone(id);if(number.isEmpty()){
             home(false);status(l("ఈ నంబర్ ముందుగా సెట్టింగ్స్‌లో పెట్టండి.","पहले सेटिंग में नंबर जोड़ें।","Add this person's phone number in caregiver settings."));return;
         }
-        boolean direct=data.flag("direct_call",true);
-        if(direct&&checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){
+        if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){
             // Android requires the owner to grant its Phone permission once.
             // Do not ask the elder to repeat the already-clear voice command.
             callPermissionTarget=id;callRequestedAt=SystemClock.elapsedRealtime();requestingCall=true;
@@ -448,19 +437,16 @@ public final class MainActivity extends Activity {
                 l("ఫోన్ పర్మిషన్ ఇవ్వండి.","फ़ोन की अनुमति दें।","Allow Phone permission to place the call."),"");
             requestPermissions(new String[]{Manifest.permission.CALL_PHONE},CALL);return;
         }
-        placeCall(id,direct&&checkSelfPermission(Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED);
+        placeCall(id);
     }
-    private void placeCall(String id,boolean direct){
+    private void placeCall(String id){
         String number=data.phone(id);
-        if(!foreground||settings||number.isEmpty()){home(false);return;}
-        Intent intent=new Intent(direct?Intent.ACTION_CALL:Intent.ACTION_DIAL,Uri.fromParts("tel",number,null));
+        if(!foreground||settings||number.isEmpty()||checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){home(false);return;}
+        Intent intent=new Intent(Intent.ACTION_CALL,Uri.fromParts("tel",number,null));
         home(false);
-        status(direct?l(data.display(id)+"కి కాల్ చేస్తున్నా.",data.display(id)+" को कॉल कर रही हूँ।","Calling "+data.display(id)+"."):
-            l("ఫోన్‌లో కాల్ నొక్కండి.","फ़ोन में कॉल दबाइए।","Press Call in the system dialer."));
+        status(l(data.display(id)+"కి కాల్ చేస్తున్నా.",data.display(id)+" को कॉल कर रही हूँ।","Calling "+data.display(id)+"."));
         try{startActivity(intent);}catch(Exception e){
-            // A missing phone capability or denied permission must never dial blindly.
-            if(direct)try{startActivity(new Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",number,null)));return;}catch(Exception ignored){}
-            status(l("కాల్ చేయడం కుదరలేదు.","कॉल नहीं लग सकी।","Phone dialer could not be opened."));
+            status(l("కాల్ చేయడం కుదరలేదు.","कॉल नहीं लग सकी।","Android could not place the call."));
         }
     }
     private void saveDose(VoiceRouter.Command c){
@@ -523,19 +509,19 @@ public final class MainActivity extends Activity {
         if(!foreground||settings||!page.equals("home")||listening||speaking||externalVoice||voiceResultPending||requestingCall)return;
         String alert=data.get("pending_alert","");
         if(!alert.isEmpty()){
-            data.set("pending_alert","");stopSpeech();cancelRecognition();pending=new VoiceRouter.Command(VoiceRouter.Kind.FAMILY_ALERT);
-            page="alert";retries=0;
+            data.set("pending_alert","");stopSpeech();cancelRecognition();
+            page="alert";
             String title=l("జాగ్రత్త! మెసేజ్ తెరవకండి","सावधान! मैसेज मत खोलिए","Suspicious message — do not open");
             String body=l("మోసం కావొచ్చు. లింక్ నొక్కకండి.","धोखा हो सकता है। लिंक मत दबाइए।","It may be a scam. Do not tap links.");
-            screen(title,body,l("ఇంట్లో వాళ్లకి చెప్పు / వద్దు","घर वालों को बता दो / मत करो","Tell family / No"));
-            speak(title+". "+body+" "+l("ఇంట్లో వాళ్లకి చెప్పమంటే చెప్పు అనండి. లేదంటే వద్దు అనండి.","घर वालों को बता दो बोलिए। नहीं तो मत करो बोलिए।","Say tell family, or no."),this::startRecognition,true);
+            screen(title,body,l("ఇంట్లో వాళ్లకి చెప్పు","घर वालों को बता दो","Tell family"));
+            speak(title+". "+body+" "+l("ఇంట్లో వాళ్లకి తెలియజేయాలంటే, ఇంట్లో వాళ్లకి చెప్పు అనండి.","घर वालों को बताने के लिए बोलिए: घर वालों को बता दो।","To alert your family, say tell family."),this::startRecognition,true);
         }else if(page.equals("home")&&!speaking&&!listening&&!data.get("pending_reminder","").isEmpty()){
             data.set("pending_reminder","");String msg=l("మందుల టైమైంది. డాక్టరు చెప్పినట్టే వేసుకోండి.","दवा का वक्त हो गया। डॉक्टर के बताए अनुसार लीजिए।","It's your scheduled medicine time. Follow your prescription.");
             screen(msg,"","");speak(msg,()->home(false),true);
         }
     }
     private void showRecordings(){
-        cancelRecognition();stopSpeech();pending=null;settings=true;
+        cancelRecognition();stopSpeech();settings=true;
         LinearLayout list=settingsLayout("Audio recordings");
         File[] files=new File(getFilesDir(),"recordings").listFiles((f,n)->n.endsWith(".m4a"));
         if(files==null||files.length==0)add(list,text("No recordings yet.",18,GREEN,false),-2);
@@ -569,7 +555,7 @@ public final class MainActivity extends Activity {
     }
     private void showSettings(){
         if(recorder!=null){finishRecording(true);}
-        cancelRecognition();stopSpeech();releasePlayer();pending=null;settings=true;
+        cancelRecognition();stopSpeech();releasePlayer();settings=true;
         LinearLayout list=settingsLayout("Caregiver settings");
         add(list,text("All settings are stored on this phone. Grant only the permissions you need.",15,GREEN,false),-2);
         EditText elder=field(list,"Elder name",data.elder(),android.text.InputType.TYPE_CLASS_TEXT);
@@ -590,11 +576,12 @@ public final class MainActivity extends Activity {
             aliases.add(field(list,"Additional nickname",data.get("alias_"+id,""),android.text.InputType.TYPE_CLASS_TEXT));
         }
         EditText reminder=field(list,"Evening reminder (24-hour HH:mm)",data.get("reminder_time","21:00"),android.text.InputType.TYPE_CLASS_DATETIME|android.text.InputType.TYPE_DATETIME_VARIATION_TIME);
-        Switch direct=new Switch(this);direct.setText("Call directly after a clear voice command");direct.setTextColor(GREEN);direct.setChecked(data.flag("direct_call",true));add(list,direct,-2);
-        direct.setOnCheckedChangeListener((view,checked)->{
-            if(checked&&checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.CALL_PHONE},CALL);
-            if(!checked)data.setFlag("direct_call",false);
-        });
+        Button phonePermission=button("Allow direct phone calls",GREEN);
+        phonePermission.setOnClickListener(v->{
+            if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{Manifest.permission.CALL_PHONE},CALL);
+            else Toast.makeText(this,"Phone permission already granted.",Toast.LENGTH_SHORT).show();
+        });add(list,phonePermission,-2);
         Switch guardian=new Switch(this);guardian.setText("Enable local suspected-scam guardian");guardian.setTextColor(GREEN);guardian.setChecked(data.flag("guardian_enabled",false));add(list,guardian,-2);
         guardian.setOnCheckedChangeListener((view,checked)->data.setFlag("guardian_enabled",checked));
         Button notification=button("Open Android notification access",GREEN);
@@ -619,7 +606,6 @@ public final class MainActivity extends Activity {
                 data.set("alias_"+ids[i],aliases.get(i).getText().toString().trim());
             }
             data.setFlag("offline",offline.isChecked());data.setFlag("system_voice",systemVoice.isChecked());data.set("reminder_time",proposed);
-            data.setFlag("direct_call",direct.isChecked());
             data.setFlag("guardian_enabled",guardian.isChecked());
             applyVoice();buildLauncher();home(true);
         });add(list,save,-2);
@@ -660,13 +646,12 @@ public final class MainActivity extends Activity {
                 String id=callPermissionTarget;long age=SystemClock.elapsedRealtime()-callRequestedAt;
                 requestingCall=false;callPermissionTarget="";
                 if(allowed&&age<45000&&!id.isEmpty()){
-                    ui.postDelayed(()->{if(foreground&&!settings&&page.equals("result"))placeCall(id,true);},350);
+                    ui.postDelayed(()->{if(foreground&&!settings&&page.equals("result"))placeCall(id);},350);
                 }else{
                     home(false);status(l("ఫోన్ పర్మిషన్ లేక కాల్ చేయలేదు.","फ़ोन की अनुमति नहीं मिली। कॉल नहीं की।","Phone permission not granted; no call placed."));
                 }
             }else{
-                if(!allowed)data.setFlag("direct_call",false);
-                Toast.makeText(this,allowed?"Phone permission granted. Save settings.":"Direct calls disabled; the dialer is still available.",Toast.LENGTH_LONG).show();
+                Toast.makeText(this,allowed?"Phone permission granted.":"Phone permission not granted; no calls will be placed.",Toast.LENGTH_LONG).show();
             }
         }else if(code==NOTIFY&&!allowed)Toast.makeText(this,"Background safety and medicine notifications will be unavailable.",Toast.LENGTH_LONG).show();
     }
@@ -686,7 +671,7 @@ public final class MainActivity extends Activity {
     @Override protected void onPause(){
         super.onPause();foreground=false;cancelRecognition();stopSpeech();releasePlayer();
         if(recorder!=null)finishRecording(true);
-        // Never leave a pending authorization when the elder leaves the app.
+        // Clear voice sessions when the elder leaves the app.
         if(!settings&&!externalVoice&&!requestingMic&&!requestingCall&&!voiceResultPending)home(false);
     }
     @Override protected void onDestroy(){

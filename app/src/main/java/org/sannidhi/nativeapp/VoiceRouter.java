@@ -7,7 +7,7 @@ import java.util.*;
  * initiate a direct action; a partial transcript is never authorization. */
 public final class VoiceRouter {
     public enum Kind { UNKNOWN, AMBIGUOUS, START, STOP, REPLAY, OPEN, CALL, RECORD,
-        STOP_RECORD, MEDICINE, FAMILY_ALERT, CONFIRM, REJECT, PLAY_RECORDINGS }
+        STOP_RECORD, MEDICINE, FAMILY_ALERT, PLAY_RECORDINGS }
     public static final class Item {
         public final String id, label;
         public final List<String> aliases;
@@ -89,6 +89,10 @@ public final class VoiceRouter {
             return new Command(found.isEmpty()?Kind.UNKNOWN:Kind.AMBIGUOUS);
         }
         if(has(s,"call","phone","dial","కాల్","ఫోన్","कॉल","फोन","फ़ोन","call chey")){
+            // A conversation about a past/missed call is not a dial command.
+            String command=correction(s);
+            if(has(command,"missed call","got a call","received a call","incoming call","called me","call history","call log","call from","కాల్ వచ్చింది","కాల్ వచ్చిందా","మిస్డ్ కాల్","कॉल आया","मिस्ड कॉल","फोन आया"))
+                return new Command(Kind.UNKNOWN);
             List<Item> found=matches(correction(s),contacts);
             if(found.size()==1)return new Command(Kind.CALL,found.get(0).id);
             return new Command(found.isEmpty()?Kind.UNKNOWN:Kind.AMBIGUOUS);
@@ -147,22 +151,4 @@ public final class VoiceRouter {
     }
 
     public static boolean isReplay(String s){return parse(s,Collections.emptyList(),Collections.emptyList()).kind==Kind.REPLAY;}
-    public static Kind confirmation(String text,Kind pending){
-        if(eq(text,"no","stop","cancel","vaddu","వద్దు","వద్దండి","ఆపు","కాల్ చేయకు","ఓపెన్ చేయకు","मत करो","नहीं","रहने दो","mat karo","no thanks"))return Kind.REJECT;
-        boolean yes=false;
-        if(pending==Kind.OPEN)yes=eq(text,"open","open it","open chey","open cheyyi","ఓపెన్ చెయ్","ఓపెన్ చేయి","ఓపెన్ చేయండి","తెరువు","खोल दो","खोलो","ओपन करो","khol do");
-        if(pending==Kind.CALL)yes=eq(text,"call","call chey","call cheyyi","కాల్ చెయ్","కాల్ చేయి","కాల్ చెయ్యి","కాల్ చేయండి","phone chey","ఫోన్ చెయ్","ఫోన్ చేయి","फ़ोन लगा दो","कॉल करो","फोन करो","call karo");
-        if(pending==Kind.RECORD)yes=eq(text,"record","record audio","start recording","రికార్డ్ చెయ్","రికార్డ్ చేయి","రికార్డింగ్ మొదలుపెట్టు","रिकॉर्ड करो","रिकॉर्डिंग शुरू करो","record karo");
-        if(pending==Kind.MEDICINE||pending==Kind.FAMILY_ALERT)yes=eq(text,"confirm","save","save it","సేవ్ చెయ్","సేవ్ చేయి","నమోదు చెయ్","చెప్పు","save chey","सेव करो","बता दो","save karo","haan batao","ఇంట్లో వాళ్లకి చెప్పు","ఇంట్లో వాళ్ళకి చెప్పు","घर वालों को बता दो","tell family");
-        return yes?Kind.CONFIRM:Kind.UNKNOWN;
-    }
-    public static Kind confirmAlternatives(List<String> texts,Kind pending){
-        boolean positive=false,negative=false;
-        for(String text:texts){
-            Kind result=confirmation(text,pending);
-            positive|=result==Kind.CONFIRM;negative|=result==Kind.REJECT;
-        }
-        // A possible "no" always cancels. Do not treat generic yes as consent.
-        return negative?Kind.REJECT:positive?Kind.CONFIRM:Kind.UNKNOWN;
-    }
 }

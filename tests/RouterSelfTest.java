@@ -23,9 +23,9 @@ public class RouterSelfTest {
     check(VoiceRouter.parse("రికార్డింగ్ ఆపు",apps,contacts).kind==VoiceRouter.Kind.STOP_RECORD,"stop recording");
     check(VoiceRouter.alternatives(List.of("unrecognised","whatsapp open chey"),apps,contacts).target.equals("com.whatsapp"),"alternate transcript");
     check(VoiceRouter.alternatives(List.of("open whatsapp","open camera"),apps,contacts).kind==VoiceRouter.Kind.AMBIGUOUS,"ambiguous alternatives");
-    check(VoiceRouter.confirmAlternatives(List.of("yes"),VoiceRouter.Kind.OPEN)==VoiceRouter.Kind.UNKNOWN,"generic yes insufficient");
-    check(VoiceRouter.confirmAlternatives(List.of("ఓపెన్ చెయ్"),VoiceRouter.Kind.OPEN)==VoiceRouter.Kind.CONFIRM,"explicit open");
-    check(VoiceRouter.confirmAlternatives(List.of("కాల్ చెయ్","వద్దు"),VoiceRouter.Kind.CALL)==VoiceRouter.Kind.REJECT,"negative alternative cancels");
+    check(VoiceRouter.finalCommand(List.of("yes"),null,apps,contacts).kind==VoiceRouter.Kind.UNKNOWN,"generic yes performs nothing");
+    check(VoiceRouter.finalCommand(List.of("ఓపెన్ చెయ్"),null,apps,contacts).kind==VoiceRouter.Kind.UNKNOWN,"unnamed action performs nothing");
+    check(VoiceRouter.finalCommand(List.of("కాల్ చెయ్","వద్దు"),null,apps,contacts).kind==VoiceRouter.Kind.STOP,"unnamed call with negation performs nothing");
     check(VoiceRouter.parse("Morning BP tablet vesukunna Ramesh ki cheppu night malli gurthu chey",apps,contacts).kind==VoiceRouter.Kind.MEDICINE,"multi-intent medicine");
     check(VoiceRouter.finalCommand(List.of("చిన్నాకి కాల్ చెయ్"),null,apps,contacts).target.equals("chinna"),"Telugu direct call");
     check(VoiceRouter.finalCommand(List.of("चिन्ना को कॉल करो"),new float[]{.9f},apps,contacts).target.equals("chinna"),"Hindi direct call");
@@ -42,6 +42,11 @@ public class RouterSelfTest {
     check(VoiceRouter.finalCommand(List.of(),null,apps,contacts).kind==VoiceRouter.Kind.UNKNOWN,"silence never calls");
     check(VoiceRouter.finalCommand(List.of("Ramesh actually no Chinna call"),null,apps,contacts).target.equals("chinna"),"self correction direct call");
     check(VoiceRouter.finalCommand(List.of("వాట్సాప్ ఓపెన్ చెయ్"),null,apps,contacts).target.equals("com.whatsapp"),"direct Telugu app launch");
+    check(VoiceRouter.finalCommand(List.of("make a call to Chinna"),null,apps,contacts).target.equals("chinna"),"English make a call executes directly");
+    check(VoiceRouter.finalCommand(List.of("చిన్నాకి ఫోన్ చెయ్"),null,apps,contacts).target.equals("chinna"),"Telugu regional wording calls directly");
+    check(VoiceRouter.finalCommand(List.of("चिन्ना को फोन लगाओ"),null,apps,contacts).target.equals("chinna"),"Hindi regional wording calls directly");
+    check(VoiceRouter.finalCommand(List.of("I got a call from Chinna"),null,apps,contacts).kind==VoiceRouter.Kind.UNKNOWN,"past call conversation does not dial");
+    check(VoiceRouter.finalCommand(List.of("ఇంట్లో వాళ్లకి చెప్పు"),null,apps,contacts).kind==VoiceRouter.Kind.FAMILY_ALERT,"family warning is standalone action");
     System.out.println(count+" checks passed");
   }
 }

@@ -70,8 +70,8 @@ the opened draft and tap Send.
 
 - Tap the orb once to start listening. Android's speech recognizer is
   foreground/session-based; it is not a continuously running wake-word
-  engine. The confirmation question automatically opens a new listening
-  session after its final speech segment completes when a spoken reply is needed.
+  engine. Clear completed commands execute directly, without a second
+  confirmation question in any language.
 - The app displays **Heard:** so you can tell whether the recognizer
   transcribed your words correctly. The latest transcript stays in memory,
   not a persistent transcript log.
@@ -109,8 +109,8 @@ the same microphone stream to two consumers. Stop uses the large red orb.
 
 **Phone** permission is required for direct calls: the first clear call
 command requests it if needed. Once granted, a clear command calls the
-configured family number without a second yes/no question. Turn off direct
-calling in caregiver settings to use the system dialer instead. A bare
+configured family number without a second yes/no question, regardless of
+regional language. A bare
 nickname, low-confidence call, negation, or conflicting targets do not dial. Never test direct calls with an emergency number
 or a number whose owner has not agreed to the test.
 
@@ -138,8 +138,7 @@ capture permission is needed.
 
 ## Prototype boundary
 
-Native source is provided. A device APK build and a real-device test are
-still necessary. There is no hosted website dependency. Wispr Flow is
+Native source is provided. The automated APK build is configured; a real-device test is still necessary. There is no hosted website dependency. Wispr Flow is
 not embedded as an Android SDK, and the native prototype uses the device's
 speech service plus a deterministic local multilingual router rather than
 an LLM. The optional guardian is rules-based. A commercial deployment
