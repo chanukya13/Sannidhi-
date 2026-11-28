@@ -1,0 +1,62 @@
+name: Build Sannidhi Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - 'app/**'
+      - 'tests/**'
+      - '*.gradle'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.github/workflows/build-android.yml'
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'tests/**'
+      - '*.gradle'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.github/workflows/build-android.yml'
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Test local intent routing and guardian rules
+        run: |
+          mkdir -p /tmp/sannidhi-tests
+          javac -encoding UTF-8 -d /tmp/sannidhi-tests app/src/main/java/org/sannidhi/nativeapp/VoiceRouter.java app/src/main/java/org/sannidhi/nativeapp/SafetyRules.java tests/RouterSelfTest.java tests/SafetyRulesSelfTest.java
+          java -cp /tmp/sannidhi-tests org.sannidhi.nativeapp.RouterSelfTest
+          java -cp /tmp/sannidhi-tests org.sannidhi.nativeapp.SafetyRulesSelfTest
+      - name: Build signed debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+      - name: Verify and prepare APK
+        run: |
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Sannidhi-debug.apk
+      - name: Upload APK for phone testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sannidhi-native-test-apk
+          path: dist/Sannidhi-debug.apk
+          if-no-files-found: error
+          retention-days: 14

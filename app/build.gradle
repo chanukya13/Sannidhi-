@@ -1,0 +1,18 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'org.sannidhi.nativeapp'
+    compileSdk 35
+    buildToolsVersion "35.0.0"
+    defaultConfig {
+        applicationId 'org.sannidhi.nativeapp'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0-native-test'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes { debug { debuggable true } }
+}
