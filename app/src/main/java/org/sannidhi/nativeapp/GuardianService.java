@@ -24,6 +24,7 @@ public final class GuardianService extends NotificationListenerService {
         if(value==null||!SafetyRules.suspected(value.toString()))return;
         data.set("pending_alert",Long.toString(System.currentTimeMillis()));
         data.set("alert_source",pkg.startsWith("com.whatsapp")?"WhatsApp":"SMS");
+        data.log("safety","suspected scam warning",data.get("alert_source",""));
         String lang=data.language();
         String title=lang.equals("te")?"జాగ్రత్త!":lang.equals("hi")?"सावधान!":"Safety warning";
         String message=lang.equals("te")?"మెసేజ్ మోసం కావొచ్చు. లింక్ నొక్కకండి.":lang.equals("hi")?"मैसेज संदिग्ध है। लिंक मत दबाइए।":"Suspicious message. Do not open links.";

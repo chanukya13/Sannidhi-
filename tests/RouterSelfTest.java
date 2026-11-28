@@ -25,7 +25,7 @@ public class RouterSelfTest {
     check(VoiceRouter.alternatives(List.of("open whatsapp","open camera"),apps,contacts).kind==VoiceRouter.Kind.AMBIGUOUS,"ambiguous alternatives");
     check(VoiceRouter.finalCommand(List.of("yes"),null,apps,contacts).kind==VoiceRouter.Kind.UNKNOWN,"generic yes performs nothing");
     check(VoiceRouter.finalCommand(List.of("ఓపెన్ చెయ్"),null,apps,contacts).kind==VoiceRouter.Kind.UNKNOWN,"unnamed action performs nothing");
-    check(VoiceRouter.finalCommand(List.of("కాల్ చెయ్","వద్దు"),null,apps,contacts).kind==VoiceRouter.Kind.STOP,"unnamed call with negation performs nothing");
+    check(VoiceRouter.finalCommand(List.of("కాల్ చెయ్","వద్దు"),null,apps,contacts).kind==VoiceRouter.Kind.UNKNOWN,"unnamed call with negation performs nothing");
     check(VoiceRouter.parse("Morning BP tablet vesukunna Ramesh ki cheppu night malli gurthu chey",apps,contacts).kind==VoiceRouter.Kind.MEDICINE,"multi-intent medicine");
     check(VoiceRouter.finalCommand(List.of("చిన్నాకి కాల్ చెయ్"),null,apps,contacts).target.equals("chinna"),"Telugu direct call");
     check(VoiceRouter.finalCommand(List.of("चिन्ना को कॉल करो"),new float[]{.9f},apps,contacts).target.equals("chinna"),"Hindi direct call");
@@ -47,6 +47,12 @@ public class RouterSelfTest {
     check(VoiceRouter.finalCommand(List.of("चिन्ना को फोन लगाओ"),null,apps,contacts).target.equals("chinna"),"Hindi regional wording calls directly");
     check(VoiceRouter.finalCommand(List.of("I got a call from Chinna"),null,apps,contacts).kind==VoiceRouter.Kind.UNKNOWN,"past call conversation does not dial");
     check(VoiceRouter.finalCommand(List.of("ఇంట్లో వాళ్లకి చెప్పు"),null,apps,contacts).kind==VoiceRouter.Kind.FAMILY_ALERT,"family warning is standalone action");
+    check(VoiceRouter.finalCommand(List.of("background sound","no"),null,apps,contacts).kind==VoiceRouter.Kind.UNKNOWN,"alternate stop never replies");
+    List<VoiceRouter.Item> custom=List.of(new VoiceRouter.Item("n1","వెంకట్","పెద్దబ్బాయి","venkat","babu"),new VoiceRouter.Item("n2","రవి","రాజు","ravi"));
+    check(VoiceRouter.parse("పెద్దబ్బాయికి ఫోన్ చెయ్",apps,custom).target.equals("n1"),"custom Telugu nickname with suffix");
+    check(VoiceRouter.parse("call babu",apps,custom).target.equals("n1"),"custom Roman nickname");
+    check(VoiceRouter.parse("రావికి కాల్ చెయ్",apps,custom).kind==VoiceRouter.Kind.UNKNOWN,"unmatched nickname never calls");
+    check(VoiceRouter.parse("రవి రాజు కాదు పెద్దబ్బాయికి కాల్ చెయ్యి",apps,custom).target.equals("n1"),"custom nickname self-correction");
     System.out.println(count+" checks passed");
   }
 }

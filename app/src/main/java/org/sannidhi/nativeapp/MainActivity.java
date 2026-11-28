@@ -29,12 +29,14 @@ public final class MainActivity extends Activity {
     private LinearLayout root;
     private TextView clock,battery,headline,detail,cue,heard,diagnostic,brand;
     private Button orb;
+    private final BargeInMonitor bargeIn=new BargeInMonitor();
     private TextToSpeech tts;
     private SpeechRecognizer recognizer;
     private boolean foreground=false,settings=false,listening=false,speaking=false,ttsReady=false,externalVoice=false,requestingMic=false;
     private int speechGeneration=0,recognitionGeneration=0,recognitionAttempts=0;
     private static final long INITIAL_LISTEN_MS=15000, SPEECH_LIMIT_MS=45000;
-    private long listeningStarted=0,callRequestedAt=0;
+    private long listeningStarted=0,callRequestedAt=0,echoGuardUntil=0;
+    private String recentSpoken="";
     private boolean requestingCall=false,voiceResultPending=false;
     private String callPermissionTarget="";
     private Runnable recognitionRestart;
@@ -122,7 +124,7 @@ public final class MainActivity extends Activity {
         orb.setOnClickListener(v->onOrb());
         heard=text("",15,MUTED,false);heard.setMaxLines(3);add(root,heard,-2);
         diagnostic=text("",13,MUTED,false);diagnostic.setMaxLines(3);add(root,diagnostic,-2);
-        TextView hint=text(l("సెట్టింగ్స్ కోసం సన్నిధిని నొక్కి పట్టుకోండి","सेटिंग के लिए सन्निधि को दबाकर रखें","Hold Sannidhi for caregiver settings"),12,MUTED,false);
+        TextView hint=text(l("సెట్టింగ్స్ కోసం సన్నిధిని నొక్కి పట్టుకోండి","सेटिंग के लिए सन्निधि को दबाकर रखें","Hold Sannidhi for caregiver settings")+"  ·  v1.3",12,MUTED,false);
         add(root,hint,-2);
     }
     private void screen(String title,String body,String instructions){
@@ -147,13 +149,15 @@ public final class MainActivity extends Activity {
         String name=data.elder();
         if(name.equals("Lakshmi"))name=l("లక్ష్మి","लक्ष्मी","Lakshmi");
         screen(l("నమస్కారం "+name+" గారూ!","नमस्ते "+name+" जी!","Namaste "+name+"!"),
-            l("చెప్పండి, ఏం చేయమంటారు?","बताइए जी, क्या कर दूँ?","Tell me what you need."),
-            l("మైక్ తాకి మాట్లాడండి","माइक छूकर बोलिए","Tap the microphone once, then speak"));
+            l("చెప్పండి, ఏం కావాలి?","जी, क्या चाहिए?","What can I do for you?"),
+            l("మైక్ నొక్కి చెప్పండి","माइक दबाकर बोलिए","Tap the mic and speak"));
     }
     private void onOrb(){
         if(settings)return;
         if(recorder!=null){finishRecording(true);return;}
-        if(speaking||externalVoice||requestingCall||voiceResultPending)return; // avoid capturing our own voice
+        if(externalVoice||requestingCall||voiceResultPending)return;
+        if(speaking){interruptSpeech();return;}
+        if(data.flag("flow_input",false)){showFlowCommand();return;}
         if(listening){cancelRecognition();home(false);return;}
         if(page.equals("home")){page="listen";lastHeard="";lastStatus="";}
         listeningStarted=0;recognitionAttempts=0;
@@ -237,7 +241,7 @@ public final class MainActivity extends Activity {
                 @Override public void onReadyForSpeech(Bundle params){
                     if(!valid())return;
                     listening=true;orb.setText("●");orb.setContentDescription("Listening");
-                    status(l("వింటున్నాను… మాట్లాడండి.","सुन रही हूँ… बोलिए।","Listening… speak now."));
+                    status(l("వింటున్నా… చెప్పండి.","सुन रही हूँ… बोलिए।","Listening… speak now."));
                     cancelSilence();silenceTimer=()->{if(valid())quietHome();};
                     long remaining=INITIAL_LISTEN_MS-(SystemClock.elapsedRealtime()-listeningStarted);
                     ui.postDelayed(silenceTimer,Math.max(4000,remaining));
@@ -252,7 +256,7 @@ public final class MainActivity extends Activity {
                 @Override public void onEndOfSpeech(){if(valid()){
                     cancelSilence();silenceTimer=()->{if(valid()){cancelRecognition();recognitionError(SpeechRecognizer.ERROR_CLIENT,heardSpeech);}};
                     ui.postDelayed(silenceTimer,15000);
-                    status(l("మీ మాట వింటున్నాను…","आपकी बात समझ रही हूँ…","Processing your words…"));
+                    status(l("ఒక్క క్షణం…","एक पल…","One moment…"));
                 }}
                 @Override public void onError(int error){if(valid()){cancelRecognition();recognitionError(error,heardSpeech);}}
                 @Override public void onResults(Bundle results){
@@ -260,7 +264,7 @@ public final class MainActivity extends Activity {
                     ArrayList<String> values=results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     float[] confidence=results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
                     cancelRecognition();
-                    if(values==null||values.isEmpty()){recognitionError(SpeechRecognizer.ERROR_NO_MATCH,heardSpeech);return;}
+                    if(!heardSpeech||values==null||values.isEmpty()){recognitionError(SpeechRecognizer.ERROR_NO_MATCH,heardSpeech);return;}
                     handleResults(values,confidence);
                 }
                 @Override public void onPartialResults(Bundle results){
@@ -277,8 +281,8 @@ public final class MainActivity extends Activity {
                 @Override public void onEvent(int type,Bundle params){}
             });
             listening=true;
-            if(page.equals("listen"))screen(l("చెప్పండి","जी, बताइए","I'm listening"),l("ఏం చేయమంటారు?","क्या कर दूँ?","What would you like me to do?"),l("మాట పూర్తయ్యే వరకు చెప్పండి","पूरी बात बोलिए","Speak your complete command"));
-            orb.setText("●");status(l("మైక్ సిద్ధమవుతోంది…","माइक तैयार हो रहा है…","Preparing microphone…"));
+            if(page.equals("listen"))screen(l("చెప్పండి","जी, बताइए","I'm listening"),l("ఏం చేయమంటారు?","क्या कर दूँ?","What would you like me to do?"),l("మెల్లగా చెప్పండి","आराम से बोलिए","Take your time"));
+            orb.setText("●");status(l("ఒక్క క్షణం…","एक पल…","Getting ready…"));
             silenceTimer=()->{if(generation==recognitionGeneration&&listening){cancelRecognition();recognitionError(SpeechRecognizer.ERROR_CLIENT,false);}};
             ui.postDelayed(silenceTimer,15000);
             recognizer.startListening(recognitionIntent());
@@ -309,7 +313,7 @@ public final class MainActivity extends Activity {
             recognitionRestart=()->{recognitionRestart=null;listening=false;if(foreground&&!settings&&!speaking)startRecognition();};
             ui.postDelayed(recognitionRestart,650);return;
         }
-        if(!data.flag("offline",false)&&(transientError||(silence&&elapsed<INITIAL_LISTEN_MS/2&&recognitionAttempts>=2))){
+        if(!data.flag("offline",false)&&(transientError||(silence&&heardSpeech&&elapsed<INITIAL_LISTEN_MS/2&&recognitionAttempts>=2))){
             launchSystemVoice();return;
         }
         if(silence){
@@ -340,19 +344,22 @@ public final class MainActivity extends Activity {
             Set<Voice> voices=tts.getVoices();
             if(voices!=null)for(Voice v:voices){
                 if(!v.getLocale().getLanguage().equals(language.getLanguage()))continue;
-                if(selected==null||(!v.isNetworkConnectionRequired()&&selected.isNetworkConnectionRequired())||
-                  (v.isNetworkConnectionRequired()==selected.isNetworkConnectionRequired()&&v.getQuality()>selected.getQuality()))selected=v;
+                if(selected==null||(v.getLocale().equals(language)&&!selected.getLocale().equals(language))||
+                  (v.getLocale().equals(language)==selected.getLocale().equals(language)&&!v.isNetworkConnectionRequired()&&selected.isNetworkConnectionRequired())||
+                  (v.getLocale().equals(language)==selected.getLocale().equals(language)&&v.isNetworkConnectionRequired()==selected.isNetworkConnectionRequired()&&v.getQuality()>selected.getQuality()))selected=v;
             }
             if(selected!=null)tts.setVoice(selected);
         }
+        tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
         tts.setSpeechRate(.92f);tts.setPitch(1f);
     }
     private void stopSpeech(){
-        speechGeneration++;speaking=false;ttsAfter=null;expectedUtterance="";
+        if(speaking)echoGuardUntil=SystemClock.elapsedRealtime()+1200;
+        bargeIn.stop();speechGeneration++;speaking=false;ttsAfter=null;expectedUtterance="";
         if(tts!=null&&ttsReady)tts.stop();
     }
     private void speak(String words,Runnable after,boolean remember){
-        cancelRecognition();stopSpeech();if(remember)lastPrompt=words;
+        cancelRecognition();stopSpeech();recentSpoken=VoiceRouter.norm(words);if(remember)lastPrompt=words;
         if(!foreground||settings){return;}
         if(!ttsReady||tts==null||tts.isLanguageAvailable(Locale.forLanguageTag(data.locale()))<TextToSpeech.LANG_AVAILABLE){
             status(l("ఈ భాష వాయిస్ లేదు. స్క్రీన్‌లో సూచనలు చూడండి.","इस भाषा की बोलने वाली आवाज़ उपलब्ध नहीं है।","Regional speaking voice unavailable. Read the displayed prompt."));
@@ -367,17 +374,33 @@ public final class MainActivity extends Activity {
             int result=tts.speak(parts[i],i==0?TextToSpeech.QUEUE_FLUSH:TextToSpeech.QUEUE_ADD,null,id);
             if(result==TextToSpeech.ERROR){completeSpeech(expectedUtterance,true);break;}
         }
+        if(speaking&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED&&!data.flag("flow_input",false)&&data.flag("interrupt_voice",true)){
+            boolean canInterrupt=bargeIn.start(()->ui.post(()->{if(gen==speechGeneration&&speaking&&foreground&&!settings)interruptSpeech();}));
+            orb.setContentDescription("Interrupt assistant");
+            cue.setText(canInterrupt?l("మాట్లాడితే ఆగుతాను","बोलेंगे तो रुक जाऊँगी","Speak to interrupt"):l("మైక్ నొక్కితే ఆగుతాను","माइक दबाएँ, मैं रुक जाऊँगी","Tap mic to interrupt"));
+
+        }
         // Recovery only for a stalled TTS service, not a text-length cutoff.
         ui.postDelayed(()->{if(gen==speechGeneration&&speaking)completeSpeech(expectedUtterance,true);},90000);
     }
     private void completeSpeech(String id,boolean failed){
         if(!speaking||(!id.equals(expectedUtterance)&&!(failed&&id.startsWith("sannidhi-"+speechGeneration+"-"))))return;
-        Runnable after=ttsAfter;speaking=false;ttsAfter=null;expectedUtterance="";
+        bargeIn.stop();echoGuardUntil=SystemClock.elapsedRealtime()+1200;Runnable after=ttsAfter;speaking=false;ttsAfter=null;expectedUtterance="";
         if(failed){stopSpeech();status(l("వాయిస్ ప్లే కాలేదు. స్క్రీన్ చూడండి.","आवाज़ नहीं चली। स्क्रीन देखिए।","Speech playback failed. Read the full prompt."));}
         int gen=speechGeneration;
         if(after!=null)ui.postDelayed(()->{if(gen==speechGeneration&&foreground&&!settings)after.run();},550);
     }
 
+    private void interruptSpeech(){
+        stopSpeech();cancelRecognition();
+        if(!foreground||settings)return;
+        page="listen";listeningStarted=0;recognitionAttempts=0;lastStatus="";lastHeard="";
+        screen(l("చెప్పండి","बोलिए जी","Go ahead"),l("వింటున్నా","सुन रही हूँ","I'm listening"),"");
+        final int gen=recognitionGeneration;
+        ui.postDelayed(()->{if(gen==recognitionGeneration&&foreground&&!settings&&!speaking&&!listening&&page.equals("listen")){
+            if(data.flag("flow_input",false))showFlowCommand();else startRecognition();
+        }},180);
+    }
     private void handleResults(List<String> values,float[] confidence){
         if(!foreground||settings||recorder!=null)return;
         ArrayList<String> nonempty=new ArrayList<>();
@@ -385,19 +408,21 @@ public final class MainActivity extends Activity {
         if(nonempty.isEmpty()){quietHome();return;}
         listeningStarted=0;recognitionAttempts=0;
         lastHeard=nonempty.get(0);
+        String primary=VoiceRouter.norm(lastHeard);
+        if(SystemClock.elapsedRealtime()<echoGuardUntil&&!primary.isEmpty()&&(" "+recentSpoken+" ").contains(" "+primary+" ")){quietHome();return;}
         status("");heard.setText(l("విన్న మాట: ","सुना: ","Heard: ")+lastHeard);
-        if(VoiceRouter.isReplay(lastHeard)&&!lastPrompt.isEmpty()){speak(lastPrompt,this::startRecognition,false);return;}
+        if(VoiceRouter.isReplay(lastHeard)&&!lastPrompt.isEmpty()){speak(lastPrompt,null,false);return;}
         VoiceRouter.Command command=VoiceRouter.finalCommand(nonempty,confidence,apps,data.contacts());
         if(command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS){
             retry(command.kind==VoiceRouter.Kind.AMBIGUOUS?
-                l("ఒక్క పేరు చెప్పండి. మళ్లీ మైక్ తాకండి.","एक नाम बोलिए। फिर माइक छूएँ।","Tap the mic and say one name clearly."):
-                l("మళ్లీ మైక్ తాకి ఏం చేయాలో చెప్పండి.","फिर माइक छूकर बताइए क्या करना है।","Tap the mic and say what to do."));
+                l("ఒక్కరి పేరు చెప్పండి.","एक नाम बोलिए।","Say one name."):
+                l("మైక్ నొక్కి మళ్లీ చెప్పండి.","माइक दबाकर फिर बोलिए।","Tap the mic to try again."));
             return;
         }
         switch(command.kind){
             case START: page="listen";startRecognition();break;
-            case STOP:home(false);speak(l("సరే అండి.","ठीक है जी।","Okay."),null,false);break;
-            case REPLAY: if(!lastPrompt.isEmpty())speak(lastPrompt,this::startRecognition,false);else home(false);break;
+            case STOP:quietHome();break;
+            case REPLAY: if(!lastPrompt.isEmpty())speak(lastPrompt,null,false);else home(false);break;
             case STOP_RECORD:home(false);status(l("రికార్డింగ్ లేదు.","रिकॉर्डिंग चालू नहीं है।","There is no active recording."));break;
             case PLAY_RECORDINGS:showRecordings();break;
             case OPEN:case CALL:case RECORD:case MEDICINE:case FAMILY_ALERT:execute(command);break;
@@ -410,7 +435,7 @@ public final class MainActivity extends Activity {
             case CALL: callContact(c.target);break;
             case RECORD: startRecording();break;
             case MEDICINE: saveDose(c);break;
-            case FAMILY_ALERT:home(false);composeFamily("chinna","Sannidhi: Please check a suspected scam message.");break;
+            case FAMILY_ALERT:home(false);composeFamily(data.familyTarget(),l("సన్నిధి: ఈ మెసేజ్ ఒకసారి చూసి చెప్పండి.","सन्निधि: ज़रा इस मैसेज को देख लीजिए।","Sannidhi: Please check a suspicious message."));break;
             default:home(false);
         }
     }
@@ -422,7 +447,7 @@ public final class MainActivity extends Activity {
         String name=appLabel(app);
         home(false);status(l(name+" ఓపెన్ చేస్తున్నా.",name+" खोल रही हूँ।","Opening "+name+"."));
         // Never wait for a TTS callback before launching an app.
-        try{startActivity(intent);}catch(Exception e){status(l("యాప్ తెరవలేదు.","ऐप नहीं खुला।","Android could not open "+name));}
+        try{startActivity(intent);data.log("apps","opened",name);}catch(Exception e){status(l("యాప్ తెరవలేదు.","ऐप नहीं खुला।","Android could not open "+name));data.log("apps","failed",name);}
     }
     private void callContact(String id){
         String number=data.phone(id);if(number.isEmpty()){
@@ -445,15 +470,15 @@ public final class MainActivity extends Activity {
         Intent intent=new Intent(Intent.ACTION_CALL,Uri.fromParts("tel",number,null));
         home(false);
         status(l(data.display(id)+"కి కాల్ చేస్తున్నా.",data.display(id)+" को कॉल कर रही हूँ।","Calling "+data.display(id)+"."));
-        try{startActivity(intent);}catch(Exception e){
-            status(l("కాల్ చేయడం కుదరలేదు.","कॉल नहीं लग सकी।","Android could not place the call."));
+        try{startActivity(intent);data.log("calls","requested",data.display(id));}catch(Exception e){
+            status(l("కాల్ కుదరలేదు.","कॉल नहीं लग पाई।","Android could not place the call."));data.log("calls","failed",data.display(id));
         }
     }
     private void saveDose(VoiceRouter.Command c){
         String stamp=new SimpleDateFormat("dd MMM yyyy, h:mm a",Locale.US).format(new Date());
-        data.set("last_dose",stamp);
+        data.set("last_dose",stamp);data.log("medicine","dose reported","BP tablet");
         if(c.remind)scheduleReminder();
-        home(false);String msg=l("సరే, మాత్ర వేసుకున్నట్టు సేవ్ చేశా.","ठीक है, दवा की बात सेव हो गई।","Your reported dose is saved.");
+        home(false);String msg=l("మాత్ర వేసుకున్నట్టు రాసుకున్నా.","दवा लेने की बात लिख ली।","Dose noted.");
         if(!c.target.isEmpty()){
             status(msg);composeFamily(c.target,"Sannidhi: The elder reported taking their BP tablet. Please check with them.");
         }else speak(msg,null,true);
@@ -467,17 +492,17 @@ public final class MainActivity extends Activity {
         Intent i=new Intent(this,ReminderReceiver.class);
         PendingIntent alarm=PendingIntent.getBroadcast(this,501,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,time.getTimeInMillis(),alarm);
-        data.set("next_reminder",new SimpleDateFormat("dd MMM, h:mm a",Locale.US).format(time.getTime()));
+        data.set("next_reminder",new SimpleDateFormat("dd MMM, h:mm a",Locale.US).format(time.getTime()));data.log("medicine","reminder scheduled",data.get("next_reminder",""));
     }
     private void composeFamily(String id,String message){
         String phone=data.phone(id);
-        if(phone.isEmpty()||!phone.startsWith("+")){status("Add an international phone number (+country code) for this person.");return;}
+        if(phone.isEmpty()||!phone.startsWith("+")){status(l("సెట్టింగ్స్‌లో దేశం కోడ్‌తో నంబర్ పెట్టండి.","सेटिंग में देश के कोड के साथ नंबर जोड़िए।","Add a phone number with country code in Settings."));return;}
         Uri link=Uri.parse("https://wa.me/"+phone.substring(1)+"?text="+Uri.encode(message));
         Intent open=new Intent(Intent.ACTION_VIEW,link);
         if(appFor("com.whatsapp")!=null)open.setPackage("com.whatsapp");
         else if(appFor("com.whatsapp.w4b")!=null)open.setPackage("com.whatsapp.w4b");
         else{status("WhatsApp is not installed.");return;}
-        try{startActivity(open);status("WhatsApp draft opened; review and tap Send.");}catch(Exception e){status("WhatsApp composer unavailable. No message was sent.");}
+        try{startActivity(open);data.log("messages","WhatsApp draft opened",data.display(id));status(l("వాట్సాప్‌లో మెసేజ్ సిద్ధంగా ఉంది.","व्हाट्सऐप में मैसेज तैयार है।","WhatsApp draft ready; tap Send in WhatsApp."));}catch(Exception e){status("WhatsApp composer unavailable. No message was sent.");}
     }
     private void startRecording(){
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){home(false);status("Microphone permission is required.");return;}
@@ -503,7 +528,7 @@ public final class MainActivity extends Activity {
         if(!save&&recordingFile!=null)recordingFile.delete();
         recordingFile=null;
         if(!settings)home(false);
-        if(save){status(l("రికార్డింగ్ సేవ్ అయింది.","रिकॉर्डिंग सेव हो गई।","Recording saved. Say Play recordings to listen."));if(foreground)speak(l("రికార్డింగ్ సేవ్ అయింది.","रिकॉर्डिंग सेव हो गई।","Recording saved."),null,false);}
+        if(save){data.log("audio","recording saved","Audio clip");status(l("రికార్డింగ్ సేవ్ అయింది.","रिकॉर्डिंग सेव हो गई।","Recording saved. Say Play recordings to listen."));if(foreground)speak(l("రికార్డింగ్ సేవ్ అయింది.","रिकॉर्डिंग सेव हो गई।","Recording saved."),null,false);}
     }
     private void checkAlerts(){
         if(!foreground||settings||!page.equals("home")||listening||speaking||externalVoice||voiceResultPending||requestingCall)return;
@@ -511,12 +536,12 @@ public final class MainActivity extends Activity {
         if(!alert.isEmpty()){
             data.set("pending_alert","");stopSpeech();cancelRecognition();
             page="alert";
-            String title=l("జాగ్రత్త! మెసేజ్ తెరవకండి","सावधान! मैसेज मत खोलिए","Suspicious message — do not open");
-            String body=l("మోసం కావొచ్చు. లింక్ నొక్కకండి.","धोखा हो सकता है। लिंक मत दबाइए।","It may be a scam. Do not tap links.");
+            String title=l("జాగ్రత్త! ఈ మెసేజ్ తెరవకండి.","सावधान! ये मैसेज मत खोलिए।","Careful! Do not open this message.");
+            String body=l("ఇది మోసం అయి ఉండొచ్చు. లింక్ నొక్కకండి.","ये धोखा हो सकता है। लिंक मत दबाइए।","It may be a scam. Do not tap links.");
             screen(title,body,l("ఇంట్లో వాళ్లకి చెప్పు","घर वालों को बता दो","Tell family"));
-            speak(title+". "+body+" "+l("ఇంట్లో వాళ్లకి తెలియజేయాలంటే, ఇంట్లో వాళ్లకి చెప్పు అనండి.","घर वालों को बताने के लिए बोलिए: घर वालों को बता दो।","To alert your family, say tell family."),this::startRecognition,true);
+            speak(title+". "+body+" "+l("ఇంట్లో వాళ్లకి చెప్పాలంటే మైక్ నొక్కండి.","घर वालों को बताना हो तो माइक दबाइए।","Tap the mic if you want to tell family."),null,true);
         }else if(page.equals("home")&&!speaking&&!listening&&!data.get("pending_reminder","").isEmpty()){
-            data.set("pending_reminder","");String msg=l("మందుల టైమైంది. డాక్టరు చెప్పినట్టే వేసుకోండి.","दवा का वक्त हो गया। डॉक्टर के बताए अनुसार लीजिए।","It's your scheduled medicine time. Follow your prescription.");
+            data.set("pending_reminder","");String msg=l("మందు వేసుకునే టైమైంది. డాక్టర్ చెప్పినట్టే వేసుకోండి.","दवा का समय हो गया। डॉक्टर ने जैसा कहा है, वैसे ही लीजिए।","It is medicine time. Follow your prescription.");
             screen(msg,"","");speak(msg,()->home(false),true);
         }
     }
@@ -553,28 +578,100 @@ public final class MainActivity extends Activity {
         input.setInputType(type);input.setPadding(dp(12),dp(12),dp(12),dp(12));input.setBackground(round(0xffE4EBDF,10));add(list,input,-2);
         return input;
     }
+    private void showFlowCommand(){
+        cancelRecognition();stopSpeech();settings=true;
+        LinearLayout list=settingsLayout("Wispr Flow");
+        add(list,text(l("ఏం చేయాలో చెప్పండి","बताइए क्या करना है","Say your command"),24,GREEN,true),-2);
+        add(list,text("With the official Wispr Flow Android app installed and set up, tap the field, use its Flow Bubble, and stop dictation. Review the finished text, then run the command.",16,GREEN,false),-2);
+        EditText input=field(list,l("మీ మాట","आपकी बात","Your command"),"",android.text.InputType.TYPE_CLASS_TEXT);
+        input.setHint(l("చిన్నాకి కాల్ చెయ్","चिन्ना को कॉल करो","Call Chinna"));
+        Button run=button(l("చెప్పిన పని చెయ్","काम करो","Run command"),GOLD);
+        Runnable submit=()->{
+            String words=input.getText().toString().trim();
+            if(words.isEmpty())return;
+            ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(input.getWindowToken(),0);
+            buildLauncher();home(true);handleResults(Collections.singletonList(words),null);
+        };
+        run.setOnClickListener(v->submit.run());add(list,run,56);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+        input.setOnEditorActionListener((v,action,event)->{if(action==android.view.inputmethod.EditorInfo.IME_ACTION_GO){submit.run();return true;}return false;});
+        Button back=button(l("వెనక్కి","वापस","Back"),GREEN);back.setOnClickListener(v->{buildLauncher();home(false);});add(list,back,54);
+        input.requestFocus();
+    }
+    private void section(LinearLayout list,String label){
+        TextView t=text(label,21,GREEN,true);t.setGravity(Gravity.START);add(list,t,-2);
+    }
+    private void showHistory(boolean messages){
+        cancelRecognition();stopSpeech();settings=true;
+        LinearLayout list=settingsLayout(messages?"Messages & warnings":"Activity history");
+        add(list,text(messages?"Only Sannidhi drafts and safety warnings are listed. Private message contents and OTPs are not stored.":"Recent actions on this phone · newest first · up to 300 items",14,GREEN,false),-2);
+        org.json.JSONArray events=data.events();int count=0;
+        for(int i=0;i<events.length();i++){
+            org.json.JSONObject e=events.optJSONObject(i);if(e==null)continue;
+            String category=e.optString("category");
+            if(messages&&!category.equals("messages")&&!category.equals("safety"))continue;
+            count++;
+            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(14),dp(8),dp(14),dp(8));card.setBackground(round(Color.WHITE,16));
+            TextView title=text(e.optString("event").replace('_',' ')+" · "+e.optString("label"),17,GREEN,true);title.setGravity(Gravity.START);add(card,title,-2);
+            TextView date=text(new SimpleDateFormat("d MMM · h:mm a",Locale.US).format(new Date(e.optLong("time"))),13,GREEN,false);date.setGravity(Gravity.START);add(card,date,-2);add(list,card,-2);
+        }
+        if(count==0)add(list,text("Nothing here yet.",20,GREEN,false),-2);
+        Button back=button("Back to settings",GREEN);back.setOnClickListener(v->showSettings());add(list,back,54);
+    }
+    private void addContactCard(LinearLayout parent,String id,int number,List<String> ids,List<EditText> names,List<EditText> numbers,List<EditText> aliases){
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(14),dp(8),dp(14),dp(8));card.setBackground(round(Color.WHITE,17));
+        TextView caption=text("MEMBER "+number,13,GREEN,true);caption.setGravity(Gravity.START);add(card,caption,-2);
+        ids.add(id);names.add(field(card,"Name",data.name(id),android.text.InputType.TYPE_CLASS_TEXT));
+        numbers.add(field(card,"Phone number",data.get("phone_"+id,""),android.text.InputType.TYPE_CLASS_PHONE));
+        EditText alias=field(card,"Nicknames (comma separated)",data.get("alias_"+id,""),android.text.InputType.TYPE_CLASS_TEXT);
+        alias.setHint("e.g. చిన్నా, Chinna, Chyna, छोटू");aliases.add(alias);add(parent,card,-2);
+    }
     private void showSettings(){
         if(recorder!=null){finishRecording(true);}
         cancelRecognition();stopSpeech();releasePlayer();settings=true;
         LinearLayout list=settingsLayout("Caregiver settings");
-        add(list,text("All settings are stored on this phone. Grant only the permissions you need.",15,GREEN,false),-2);
+        add(list,text("Your family, language and activity — all on this phone.",15,GREEN,false),-2);
+        LinearLayout shortcuts=new LinearLayout(this);shortcuts.setOrientation(LinearLayout.HORIZONTAL);
+        Button history=button("Activities",GREEN),messages=button("Messages",GREEN);
+        history.setOnClickListener(v->showHistory(false));messages.setOnClickListener(v->showHistory(true));
+        for(Button btn:new Button[]{history,messages}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(54),1);lp.setMargins(dp(4),0,dp(4),0);shortcuts.addView(btn,lp);}add(list,shortcuts,-2);
+        section(list,"01 · Language & voice");
         EditText elder=field(list,"Elder name",data.elder(),android.text.InputType.TYPE_CLASS_TEXT);
         Spinner language=new Spinner(this);String[] langs={"తెలుగు  ·  Telugu","हिन्दी  ·  Hindi","English"};
         ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,langs);language.setAdapter(adapter);
         language.setSelection(data.language().equals("te")?0:data.language().equals("hi")?1:2);
-        add(list,text("Speaking language",15,GREEN,true),-2);add(list,language,52);
-        Switch offline=new Switch(this);offline.setText("Only on-device speech recognition (if available)");offline.setTextColor(GREEN);offline.setChecked(data.flag("offline",false));add(list,offline,-2);
-        add(list,text("The standard Android speech service may use internet. On-device recognition requires a supported language model.",13,GREEN,false),-2);
-        Switch systemVoice=new Switch(this);systemVoice.setText("Use Android system voice input (if in-app listening fails)");systemVoice.setTextColor(GREEN);systemVoice.setChecked(data.flag("system_voice",false));add(list,systemVoice,-2);
+        add(list,text("Choose your language",15,GREEN,true),-2);add(list,language,52);
+        language.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            @Override public void onItemSelected(AdapterView<?> parent,View item,int pos,long id){data.set("language",pos==0?"te":pos==1?"hi":"en");applyVoice();}
+            @Override public void onNothingSelected(AdapterView<?> parent){}
+        });
+        Button preview=button("Listen to a voice sample",GOLD);
+        preview.setOnClickListener(v->{
+            applyVoice();if(ttsReady&&tts!=null&&tts.isLanguageAvailable(Locale.forLanguageTag(data.locale()))>=TextToSpeech.LANG_AVAILABLE){
+                String sample=l("నమస్కారం! చెప్పండి, ఏం చెయ్యాలి? నెమ్మదిగా చెప్పండి.","नमस्ते जी! बताइए, क्या करूँ? आराम से बोलिए।","Hello! Tell me what you need. Take your time.");
+                tts.speak(sample,TextToSpeech.QUEUE_FLUSH,null,"preview");
+            }else Toast.makeText(this,"Install a voice for the selected language in Android text-to-speech settings.",Toast.LENGTH_LONG).show();
+        });add(list,preview,54);
+        Button voiceSettings=button("Android voice & pronunciation settings",GREEN);
+        voiceSettings.setOnClickListener(v->{try{startActivity(new Intent("com.android.settings.TTS_SETTINGS"));}catch(Exception e){Toast.makeText(this,"Open Android Settings and search for text-to-speech.",Toast.LENGTH_LONG).show();}});add(list,voiceSettings,54);
+        Switch flowInput=new Switch(this);flowInput.setText("Wispr Flow dictation mode (requires Flow app)");flowInput.setTextColor(GREEN);flowInput.setChecked(data.flag("flow_input",false));add(list,flowInput,-2);
+        add(list,text("Flow uses its official Android Bubble. Native phone voice input is available with Flow mode off. No API key is embedded.",13,GREEN,false),-2);
+        Switch offline=new Switch(this);offline.setText("Only on-device speech recognition");offline.setTextColor(GREEN);offline.setChecked(data.flag("offline",false));add(list,offline,-2);
+        Switch systemVoice=new Switch(this);systemVoice.setText("Use Android system voice input");systemVoice.setTextColor(GREEN);systemVoice.setChecked(data.flag("system_voice",false));add(list,systemVoice,-2);
+        Switch interruptVoice=new Switch(this);interruptVoice.setText("Stop assistant when I speak (supported phones)");interruptVoice.setTextColor(GREEN);interruptVoice.setChecked(data.flag("interrupt_voice",true));add(list,interruptVoice,-2);
+        add(list,text("Tap the mic at any time to interrupt speech. Automatic interruption needs the phone's echo cancellation.",13,GREEN,false),-2);
+        section(list,"02 · Family members");
+        add(list,text("Use names your elder says at home. Enter more than one nickname or spelling.",14,GREEN,false),-2);
         ArrayList<EditText> names=new ArrayList<>(),numbers=new ArrayList<>(),aliases=new ArrayList<>();
-        String[] ids={"chinna","ramesh","anjali"};
-        String[] defaultNames={"Chinna","Ramesh","Anjali"};
-        for(int i=0;i<ids.length;i++){
-            String id=ids[i];add(list,text("Family contact "+(i+1),18,GREEN,true),-2);
-            names.add(field(list,"Name",data.get("name_"+id,defaultNames[i]),android.text.InputType.TYPE_CLASS_TEXT));
-            numbers.add(field(list,"Phone with country code (for WhatsApp)",data.get("phone_"+id,""),android.text.InputType.TYPE_CLASS_PHONE));
-            aliases.add(field(list,"Additional nickname",data.get("alias_"+id,""),android.text.InputType.TYPE_CLASS_TEXT));
-        }
+        ArrayList<String> ids=new ArrayList<>();
+        LinearLayout cards=new LinearLayout(this);cards.setOrientation(LinearLayout.VERTICAL);add(list,cards,-2);
+        for(String id:data.contactIds())addContactCard(cards,id,ids.size()+1,ids,names,numbers,aliases);
+        Button addMember=button("+  Add family member",GOLD);
+        addMember.setOnClickListener(v->{String id="family_"+UUID.randomUUID().toString().replace("-","");
+            addContactCard(cards,id,ids.size()+1,ids,names,numbers,aliases);names.get(names.size()-1).requestFocus();
+            addMember.post(()->addMember.requestRectangleOnScreen(new android.graphics.Rect(0,0,addMember.getWidth(),addMember.getHeight()),false));
+        });add(list,addMember,60);
+        section(list,"03 · Medicine & safety");
         EditText reminder=field(list,"Evening reminder (24-hour HH:mm)",data.get("reminder_time","21:00"),android.text.InputType.TYPE_CLASS_DATETIME|android.text.InputType.TYPE_DATETIME_VARIATION_TIME);
         Button phonePermission=button("Allow direct phone calls",GREEN);
         phonePermission.setOnClickListener(v->{
@@ -599,17 +696,21 @@ public final class MainActivity extends Activity {
             if(!proposed.matches("([01][0-9]|2[0-3]):[0-5][0-9]")){reminder.setError("Use HH:mm, for example 21:00");return;}
             data.set("elder",elder.getText().toString().trim().isEmpty()?"Lakshmi":elder.getText().toString().trim());
             data.set("language",language.getSelectedItemPosition()==0?"te":language.getSelectedItemPosition()==1?"hi":"en");
-            for(int i=0;i<ids.length;i++){
+            ArrayList<String> savedIds=new ArrayList<>();
+            for(int i=0;i<ids.size();i++){
                 String name=names.get(i).getText().toString().trim();
-                data.set("name_"+ids[i],name.isEmpty()?defaultNames[i]:name);
-                data.set("phone_"+ids[i],numbers.get(i).getText().toString());
-                data.set("alias_"+ids[i],aliases.get(i).getText().toString().trim());
+                if(name.isEmpty())continue;String id=ids.get(i);
+                data.set("name_"+id,name);
+                data.set("phone_"+id,numbers.get(i).getText().toString());
+                data.set("alias_"+id,aliases.get(i).getText().toString().trim());savedIds.add(id);
             }
+            data.saveContacts(savedIds);
+            data.setFlag("flow_input",flowInput.isChecked());data.setFlag("interrupt_voice",interruptVoice.isChecked());
             data.setFlag("offline",offline.isChecked());data.setFlag("system_voice",systemVoice.isChecked());data.set("reminder_time",proposed);
             data.setFlag("guardian_enabled",guardian.isChecked());
             applyVoice();buildLauncher();home(true);
         });add(list,save,-2);
-        add(list,text("Phone test tools",20,GREEN,true),-2);
+        section(list,"04 · Tools & recordings");
         add(list,text("Last heard: "+(lastHeard.isEmpty()?"—":lastHeard)+"\nLast dose: "+data.get("last_dose","—")+"\nNext reminder: "+data.get("next_reminder","—"),15,GREEN,false),-2);
         Button system=button("Test Android's system voice input",GREEN);
         system.setOnClickListener(v->{
@@ -618,7 +719,7 @@ public final class MainActivity extends Activity {
             launchSystemVoice();
         });add(list,system,-2);
         Button test=button("Test a suspected scam warning",GREEN);
-        test.setOnClickListener(v->{buildLauncher();home(true);data.set("pending_alert",Long.toString(System.currentTimeMillis()));checkAlerts();});add(list,test,-2);
+        test.setOnClickListener(v->{buildLauncher();home(true);data.set("pending_alert",Long.toString(System.currentTimeMillis()));data.log("safety","sample warning","Demo only");checkAlerts();});add(list,test,-2);
         Button audio=button("Play saved recordings",GREEN);audio.setOnClickListener(v->showRecordings());add(list,audio,-2);
         Button home=button("Choose Android home app (optional)",GREEN);
         home.setOnClickListener(v->{try{startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));}catch(Exception ignored){}});add(list,home,-2);

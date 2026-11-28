@@ -62,11 +62,27 @@ public final class VoiceRouter {
             out.stream().anyMatch(other->other!=item&&other.label.startsWith("Google ")));
         return out;
     }
+    private static List<Item> contactMatches(String text,List<Item> list){
+        List<Item> out=new ArrayList<>();
+        String padded=" "+text+" ";
+        for(Item item:list){
+            for(String alias:item.aliases){
+                String w=norm(alias);if(w.isEmpty())continue;
+                if(padded.contains(" "+w+" ")){out.add(item);break;}
+                boolean suffix=false;
+                for(String end:new String[]{"కి","కు","కీ","గారికి","గారికి","ki","ku","को","के","जी"}){
+                    if(padded.contains(" "+w+end+" ")){suffix=true;break;}
+                }
+                if(suffix){out.add(item);break;}
+            }
+        }
+        return out;
+    }
     public static Command parse(String text,List<Item> apps,List<Item> contacts){
         String s=norm(text);
         if(eq(s,"start","స్టార్ట్","మొదలు","शुरू","स्टार्ट","shuru"))return new Command(Kind.START);
         if(eq(s,"stop","no","cancel","vaddu","వద్దు","వద్దండి","ఆపు","రద్దు","मत करो","नहीं","रुको","बस","rehne do","रहने दो"))return new Command(Kind.STOP);
-        if(eq(s,"repeat","malli cheppu","మళ్లీ చెప్పు","మళ్ళీ చెప్పు","మరోసారి చెప్పు","फिर से बोलो","फिर बोलो","dobara bolo"))return new Command(Kind.REPLAY);
+        if(eq(s,"repeat","malli cheppu","మళ్లీ చెప్పు","మళ్ళీ చెప్పు","మరోసారి చెప్పు","మళ్ళీ చెప్పండి","ఇంకోసారి చెప్పు","फिर से बोलो","फिर बोलो","dobara bolo"))return new Command(Kind.REPLAY);
         if(has(s,"stop recording","recording stop","recording aapu","రికార్డింగ్ ఆపు","రికార్డింగ్ ఆపేయ్","ఆడియో ఆపు","रिकॉर्डिंग बंद","रिकॉर्डिंग रोक","recording band"))return new Command(Kind.STOP_RECORD);
         if(has(s,"play recordings","my recordings","recordings chupinchu","రికార్డింగ్స్","రికార్డింగ్ చూపించు","रिकॉर्डिंग दिखाओ","रिकॉर्डिंग सुनाओ"))return new Command(Kind.PLAY_RECORDINGS);
         String active=correction(s);
@@ -78,22 +94,22 @@ public final class VoiceRouter {
         boolean medicine=has(s,"bp tablet","bp medicine","బీపీ","బిపి","बीपी","blood pressure");
         boolean taken=has(s,"took","taken","vesukunna","vesukunnanu","teesukunna","వేసుకున్నా","వేసుకున్నాను","తీసుకున్నా","తీసుకున్నాను","खा ली","ले ली","ले लिया","खाई","kha li","le li");
         if(medicine&&taken&&!has(s,"not taken","maybe","not sure","వేసుకోలేదు","తీసుకోలేదు","नहीं ली","शायद")){
-            List<Item> who=matches(s,contacts);
+            List<Item> who=contactMatches(s,contacts);
             boolean tell=has(s,"tell","cheppu","చెప్పు","చెప్పండి","बता","बताओ");
             if(tell&&who.size()!=1)return new Command(Kind.AMBIGUOUS);
             return new Command(Kind.MEDICINE,tell?who.get(0).id:"",has(s,"remind","gurthu","gurtu","గుర్తు","రాత్రి","night","याद","रात"));
         }
-        if(has(s,"open","launch","ఓపెన్","ఓపెను","తెరువు","తెరవండి","खोलो","खोल दो","खोल","ओपन","kholo","khol do")){
+        if(has(s,"open","launch","ఓపెన్","ఓపెను","తెరువు","తెరవండి","తెరిచి పెట్టు","ఓపెన్ చెయ్యి","open cheyyi","खोलो","खोल दो","खोल","ओपन","kholo","khol do")){
             List<Item> found=matches(correction(s),apps);
             if(found.size()==1)return new Command(Kind.OPEN,found.get(0).id);
             return new Command(found.isEmpty()?Kind.UNKNOWN:Kind.AMBIGUOUS);
         }
-        if(has(s,"call","phone","dial","కాల్","ఫోన్","कॉल","फोन","फ़ोन","call chey")){
+        if(has(s,"call","phone","dial","కాల్","ఫోన్","కాల్ చేయి","ఫోన్ చెయ్యి","ఫోను","कॉल","फोन","फ़ोन","call chey")){
             // A conversation about a past/missed call is not a dial command.
             String command=correction(s);
             if(has(command,"missed call","got a call","received a call","incoming call","called me","call history","call log","call from","కాల్ వచ్చింది","కాల్ వచ్చిందా","మిస్డ్ కాల్","कॉल आया","मिस्ड कॉल","फोन आया"))
                 return new Command(Kind.UNKNOWN);
-            List<Item> found=matches(correction(s),contacts);
+            List<Item> found=contactMatches(correction(s),contacts);
             if(found.size()==1)return new Command(Kind.CALL,found.get(0).id);
             return new Command(found.isEmpty()?Kind.UNKNOWN:Kind.AMBIGUOUS);
         }
@@ -139,6 +155,7 @@ public final class VoiceRouter {
         }
         Command best=alternatives(credible,apps,contacts);
         if(best.kind==Kind.AMBIGUOUS)return best;
+        if(best.kind==Kind.STOP&&first.kind!=Kind.STOP)return new Command(Kind.UNKNOWN);
         if(best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT){
             if(!first.key().equals(best.key())||(top>=0&&top<0.45f))return new Command(Kind.AMBIGUOUS);
         }

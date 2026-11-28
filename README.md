@@ -45,6 +45,37 @@ You do not need a server, Google Cloud key, OpenAI key or web account.
 The device's default speech recognition service may need an internet
 connection and the relevant language pack.
 
+## Version 1.3: usability demo
+
+- Hold **Sannidhi** to open caregiver settings. Choose Telugu, Hindi, or
+  English; preview the phone's installed voice. The phrase set is simplified
+  in each language. Voice/accent quality depends on installed Android TTS.
+- Add family cards with the large **+ Add family member** button after the
+  existing cards. Save a name and phone number; use comma-separated nicknames
+  such as చిన్నా, Chinna, Chyna, छोटू. Configure the first contact with a
+  phone number for family-warning drafts. A clear named call is direct after
+  Android Phone permission; there is no yes/no step.
+- Activities and Messages show local action history (up to 300 recent
+  events), including call requests, apps opened, recordings, medicine logs,
+  reminders, WhatsApp drafts, and suspected scam alerts. These are not a
+  full device call log or a private SMS/WhatsApp inbox. No raw messages, OTPs,
+  phone numbers or saved speech transcripts are retained in the history.
+- Silence and cancellation do not cause spoken errors or unsolicited “okay.”
+  Tapping the orb interrupts TTS immediately and opens a new listening session.
+  On compatible devices the optional foreground echo-cancelled detector
+  attempts to stop speech when the elder speaks. The device may not support
+  acoustic echo cancellation or the first part of an interruption may be
+  missed, so tap-to-interrupt remains available. Interruption samples are
+  never stored or sent.
+- **Wispr Flow mode:** install the official Android Flow app and configure
+  its languages and family dictionary. Enable Wispr Flow dictation mode in
+  Sannidhi Settings. Tap the orb, focus the command field, dictate with
+  Flow Bubble, stop dictation and run the completed text. This is official
+  app-to-text-field integration, not an embedded transcription API. No key
+  is embedded and no third-party AI API is used. Native Android voice input
+  remains available with Flow mode off. Flow docs:
+  https://docs.wisprflow.ai/articles/8858845757
+
 ## What to test on the phone
 
 | What to try | Expected behavior |
