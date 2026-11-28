@@ -3,8 +3,8 @@ package org.sannidhi.nativeapp;
 import java.text.Normalizer;
 import java.util.*;
 
-/** Pure local command parser. A recognized intent is never itself permission
- * to dial, open a package, record or send a family message. */
+/** Pure local command parser. Only completed, unambiguous speech may
+ * initiate a direct action; a partial transcript is never authorization. */
 public final class VoiceRouter {
     public enum Kind { UNKNOWN, AMBIGUOUS, START, STOP, REPLAY, OPEN, CALL, RECORD,
         STOP_RECORD, MEDICINE, FAMILY_ALERT, CONFIRM, REJECT, PLAY_RECORDINGS }
@@ -69,7 +69,10 @@ public final class VoiceRouter {
         if(eq(s,"repeat","malli cheppu","మళ్లీ చెప్పు","మళ్ళీ చెప్పు","మరోసారి చెప్పు","फिर से बोलो","फिर बोलो","dobara bolo"))return new Command(Kind.REPLAY);
         if(has(s,"stop recording","recording stop","recording aapu","రికార్డింగ్ ఆపు","రికార్డింగ్ ఆపేయ్","ఆడియో ఆపు","रिकॉर्डिंग बंद","रिकॉर्डिंग रोक","recording band"))return new Command(Kind.STOP_RECORD);
         if(has(s,"play recordings","my recordings","recordings chupinchu","రికార్డింగ్స్","రికార్డింగ్ చూపించు","रिकॉर्डिंग दिखाओ","रिकॉर्डिंग सुनाओ"))return new Command(Kind.PLAY_RECORDINGS);
-        if(has(s,"don't","do not","dont","never","చేయకు","తెరవకు","मत खोलो","मत लगाओ","मत करना","నాకు వద్దు"))return new Command(Kind.STOP);
+        String active=correction(s);
+        if(has(s,"don't","do not","dont","never","చేయకు","చెయ్యకు","తెరవకు","मत खोलो","मत लगाओ","मत करना","मत करो","నాకు వద్దు")
+            ||has(active,"no","not","cancel","vaddu","వద్దు","వద్దండి","मत","nahi","नहीं","रहने दो","మానేయ్")
+            ||s.endsWith(" కాదు")||s.endsWith(" नहीं")||s.endsWith(" nahi"))return new Command(Kind.STOP);
         if(has(s,"record audio","start recording","record my voice","record voice","audio record","record chey","recording start","ఆడియో రికార్డ్","ఆడియో రికార్డింగ్","రికార్డింగ్ స్టార్ట్","రికార్డ్ చెయ్","రికార్డ్ చేయి","రికార్డింగ్ మొదలుపెట్టు","ఆవాజ్ రికార్డ్","रिकॉर्ड करो","रिकॉर्डिंग शुरू","आवाज़ रिकॉर्ड","आवाज रिकॉर्ड","audio record karo"))return new Command(Kind.RECORD);
         if(eq(s,"tell family","alert family","family ki cheppu","ఇంట్లో వాళ్లకి చెప్పు","ఇంట్లో వాళ్ళకి చెప్పు","ఫ్యామిలీకి చెప్పు","घर वालों को बता दो","घर वालों को बताओ"))return new Command(Kind.FAMILY_ALERT);
         boolean medicine=has(s,"bp tablet","bp medicine","బీపీ","బిపి","बीपी","blood pressure");
@@ -85,14 +88,13 @@ public final class VoiceRouter {
             if(found.size()==1)return new Command(Kind.OPEN,found.get(0).id);
             return new Command(found.isEmpty()?Kind.UNKNOWN:Kind.AMBIGUOUS);
         }
-        if(has(s,"call","phone","dial","కాల్","ఫోన్","కాలు","कॉल","फोन","फ़ोन","call chey")){
+        if(has(s,"call","phone","dial","కాల్","ఫోన్","कॉल","फोन","फ़ोन","call chey")){
             List<Item> found=matches(correction(s),contacts);
             if(found.size()==1)return new Command(Kind.CALL,found.get(0).id);
             return new Command(found.isEmpty()?Kind.UNKNOWN:Kind.AMBIGUOUS);
         }
-        // A recognizer can lose the verb while preserving an app name.
-        // Accept a bare, exact installed label only as a proposal requiring
-        // a separately spoken confirmation, never as an automatic launch.
+        // A bare exact installed app name is a low-risk open command.
+        // A bare family nickname never initiates a phone call.
         List<Item> exactApps=new ArrayList<>();
         for(Item i:apps)if(eq(s,i.aliases.toArray(new String[0])))exactApps.add(i);
         if(exactApps.size()==1)return new Command(Kind.OPEN,exactApps.get(0).id);
@@ -114,6 +116,36 @@ public final class VoiceRouter {
         if(valid.size()>1)return new Command(Kind.AMBIGUOUS);
         return valid.values().iterator().next();
     }
+    /**
+     * Choose a completed transcript, not a partial result. Highest-ranked
+     * speech must agree with any credible conflicting alternative. Calls,
+     * recordings and medicine logs must be explicit in the primary result,
+     * and a reported very low confidence must not cause a side effect.
+     */
+    public static Command finalCommand(List<String> texts,float[] scores,List<Item> apps,List<Item> contacts){
+        if(texts==null||texts.isEmpty())return new Command(Kind.UNKNOWN);
+        Command first=parse(texts.get(0),apps,contacts);
+        if(first.kind==Kind.STOP)return first;
+        if(first.kind==Kind.AMBIGUOUS)return first;
+        float top=score(scores,0);
+        List<String> credible=new ArrayList<>();
+        for(int i=0;i<texts.size();i++){
+            float v=score(scores,i);
+            if(i==0||v<0||top<0||v>=Math.max(0.35f,top-0.25f))credible.add(texts.get(i));
+        }
+        Command best=alternatives(credible,apps,contacts);
+        if(best.kind==Kind.AMBIGUOUS)return best;
+        if(best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT){
+            if(!first.key().equals(best.key())||(top>=0&&top<0.45f))return new Command(Kind.AMBIGUOUS);
+        }
+        if(first.kind!=Kind.UNKNOWN&&!first.key().equals(best.key()))return new Command(Kind.AMBIGUOUS);
+        return best;
+    }
+    private static float score(float[] values,int index){
+        if(values==null||index>=values.length||Float.isNaN(values[index])||values[index]<0||values[index]>1)return -1;
+        return values[index];
+    }
+
     public static boolean isReplay(String s){return parse(s,Collections.emptyList(),Collections.emptyList()).kind==Kind.REPLAY;}
     public static Kind confirmation(String text,Kind pending){
         if(eq(text,"no","stop","cancel","vaddu","వద్దు","వద్దండి","ఆపు","కాల్ చేయకు","ఓపెన్ చేయకు","मत करो","नहीं","रहने दो","mat karo","no thanks"))return Kind.REJECT;

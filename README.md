@@ -5,13 +5,7 @@ localhost. The native home screen retains Sannidhi's green-and-gold senior
 design and uses Android's SpeechRecognizer, TextToSpeech, PackageManager,
 dialer, MediaRecorder and notification APIs.
 
-**Build status:** the pure Java intent and safety rules were compiled and
-tested independently. All Android Java files were syntax-checked and the
-manifest/resources parsed. The official Gradle 8.9 wrapper is included
-and its JAR and distribution checksums are verified/pinned. An Android SDK and phone were not available in
-the source-generation environment, so an APK has not yet been built or
-device-tested. The included GitHub Actions workflow compiles a debug APK
-and uploads it as a downloadable artifact.
+**Build:** GitHub Actions validates the Gradle 8.9 wrapper, runs the Java self-tests, compiles and verifies a signed debug APK, and uploads it as a downloadable artifact. Real-device behavior depends on the phone's speech engine and must be tested on the phone.
 
 ## Build an APK (choose one)
 
@@ -56,15 +50,14 @@ connection and the relevant language pack.
 | What to try | Expected behavior |
 |---|---|
 | Open Sannidhi | Large clock, greeting, one mic orb |
-| Tap mic once, speak “వాట్సాప్ ఓపెన్ చెయ్” | Recognised words appear, asks “వాట్సాప్ ఓపెన్ చేయనా?” |
-| Confirm “ఓపెన్ చెయ్” | Actually requests the installed WhatsApp activity to open |
-| Instead say “వద్దు” | Returns to home; no app opens |
-| “Open YouTube”, “Open Camera”, or other installed name | Resolves the installed app label; only launches after confirmation |
-| “చిన్నాకి కాల్ చెయ్” | “చిన్నాకి కాల్ చేయనా?”; opens actual dialer after confirmation if phone number is configured |
-| “ఆడియో రికార్డ్ చెయ్”, confirm “రికార్డ్ చెయ్” | Records real audio into private app storage, with red timer |
+| Tap mic once, speak “వాట్సాప్ ఓపెన్ చెయ్” | Recognised words appear; immediately opens installed WhatsApp |
+| Say “వద్దు” or “కాల్ వద్దు” | Returns to home; no action |
+| “Open YouTube”, “Open Camera”, or other installed name | Resolves the installed app label; launches directly when the name is unambiguous |
+| “చిన్నాకి కాల్ చెయ్” | Calls the configured family number directly with Phone permission; no second question |
+| “ఆడియో రికార్డ్ చెయ్” | Records real audio into private app storage, with red timer |
 | Tap red stop or wait 60 seconds | Stops microphone and saves the audio |
 | “రికార్డింగ్స్ చూపించు” / “Play recordings” | Lists and plays saved clips |
-| “Morning BP tablet vesukunna, Ramesh ki cheppu, night malli gurthu chey” | Confirms, logs reported dose, schedules caregiver-configured reminder; opens WhatsApp draft if recipient exists |
+| “Morning BP tablet vesukunna, Ramesh ki cheppu, night malli gurthu chey” | Logs reported dose, schedules caregiver-configured reminder; opens WhatsApp draft if recipient exists |
 | Hold Sannidhi name | Opens caregiver settings and diagnostic controls |
 
 In caregiver settings choose Telugu, Hindi or English. Configure family
@@ -78,14 +71,19 @@ the opened draft and tap Send.
 - Tap the orb once to start listening. Android's speech recognizer is
   foreground/session-based; it is not a continuously running wake-word
   engine. The confirmation question automatically opens a new listening
-  session after its final speech segment completes.
+  session after its final speech segment completes when a spoken reply is needed.
 - The app displays **Heard:** so you can tell whether the recognizer
   transcribed your words correctly. The latest transcript stays in memory,
   not a persistent transcript log.
-- No fixed confidence threshold rejects every code-switched command.
-  The router considers up to five Android recognition alternatives.
-  Clear app names and common Telugu/Hindi/English spelling variants can
-  propose an action, but require explicit confirmation.
+- Completed speech triggers clear commands directly; partial transcripts never
+  initiate an action. A conflicting contact or low-confidence call is not dialed.
+  Recognition considers up to five Android alternatives.
+- The microphone shows its state, waits quietly for up to about 15 seconds
+  for speech (the engine may endpoint earlier), and retries transient failures
+  silently once. Silence returns to Home without any spoken error.
+- If the in-app recognizer repeatedly fails early, Sannidhi can open Android's
+  own voice-input dialog instead. Caregiver Settings also has a switch to use
+  this system input by default. Offline-only mode never falls back online.
 - A recognized-but-unknown command is different from a microphone problem.
   Network issues, missing regional language models, permission refusal
   and no speech have separate messages.
@@ -98,8 +96,8 @@ the opened draft and tap Send.
 - If the device lacks a Telugu/Hindi TTS voice, the app shows the complete
   regional text instead of selecting a foreign-language voice. Device
   pronunciation quality still depends on the installed speech engine.
-- After an unclear reply, Sannidhi retries once and then returns to Home;
-  it does not endlessly repeat the same failed prompt.
+- After an unclear completed command, Sannidhi displays a brief instruction
+  and waits for the next mic tap; it does not speak over the user.
 
 ## Permissions and safety
 
@@ -109,10 +107,11 @@ the screen is left, and keeps audio in app-private storage. During
 recording, recognition is paused to avoid capturing or transmitting
 the same microphone stream to two consumers. Stop uses the large red orb.
 
-**Phone** permission is optional: by default a confirmed call opens the
-system dialer. If direct calls are enabled in settings and Android grants
-CALL_PHONE, the app can request a call to the configured family number
-after voice confirmation. Never test direct calls with an emergency number
+**Phone** permission is required for direct calls: the first clear call
+command requests it if needed. Once granted, a clear command calls the
+configured family number without a second yes/no question. Turn off direct
+calling in caregiver settings to use the system dialer instead. A bare
+nickname, low-confidence call, negation, or conflicting targets do not dial. Never test direct calls with an emergency number
 or a number whose owner has not agreed to the test.
 
 **Notification access** is optional. Enable the local guardian and grant

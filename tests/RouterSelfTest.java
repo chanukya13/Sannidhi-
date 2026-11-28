@@ -11,7 +11,7 @@ public class RouterSelfTest {
       new VoiceRouter.Item("camera","Camera","కెమెరా"));
     List<VoiceRouter.Item> contacts=List.of(new VoiceRouter.Item("chinna","Chinna","చిన్నా","చిన్న","चिन्ना"),new VoiceRouter.Item("ramesh","Ramesh","రమేష్","रमेश"));
     check(VoiceRouter.parse("వాట్సప్ ఓపెన్ చెయ్",apps,contacts).target.equals("com.whatsapp"),"Telugu WhatsApp");
-    check(VoiceRouter.parse("వాట్సాప్",apps,contacts).target.equals("com.whatsapp"),"bare app name only proposes open");
+    check(VoiceRouter.parse("వాట్సాప్",apps,contacts).target.equals("com.whatsapp"),"bare exact app name");
     check(VoiceRouter.parse("Open Whats App",apps,contacts).target.equals("com.whatsapp"),"code switching");
     check(VoiceRouter.parse("व्हाट्सऐप खोल दो",apps,contacts).target.equals("com.whatsapp"),"Hindi WhatsApp");
     check(VoiceRouter.parse("Open Google Maps",apps,contacts).target.equals("maps"),"specific app name");
@@ -27,6 +27,21 @@ public class RouterSelfTest {
     check(VoiceRouter.confirmAlternatives(List.of("ఓపెన్ చెయ్"),VoiceRouter.Kind.OPEN)==VoiceRouter.Kind.CONFIRM,"explicit open");
     check(VoiceRouter.confirmAlternatives(List.of("కాల్ చెయ్","వద్దు"),VoiceRouter.Kind.CALL)==VoiceRouter.Kind.REJECT,"negative alternative cancels");
     check(VoiceRouter.parse("Morning BP tablet vesukunna Ramesh ki cheppu night malli gurthu chey",apps,contacts).kind==VoiceRouter.Kind.MEDICINE,"multi-intent medicine");
+    check(VoiceRouter.finalCommand(List.of("చిన్నాకి కాల్ చెయ్"),null,apps,contacts).target.equals("chinna"),"Telugu direct call");
+    check(VoiceRouter.finalCommand(List.of("चिन्ना को कॉल करो"),new float[]{.9f},apps,contacts).target.equals("chinna"),"Hindi direct call");
+    check(VoiceRouter.finalCommand(List.of("call Chinna"),null,apps,contacts).kind==VoiceRouter.Kind.CALL,"English direct call without score");
+    check(VoiceRouter.finalCommand(List.of("call Chinna"),new float[]{.1f},apps,contacts).kind==VoiceRouter.Kind.AMBIGUOUS,"low confidence blocks call");
+    check(VoiceRouter.finalCommand(List.of("hello","call Chinna"),null,apps,contacts).kind==VoiceRouter.Kind.AMBIGUOUS,"alternate alone cannot initiate call");
+    check(VoiceRouter.finalCommand(List.of("call Chinna","call Ramesh"),new float[]{.9f,.85f},apps,contacts).kind==VoiceRouter.Kind.AMBIGUOUS,"conflicting names cannot dial");
+    check(VoiceRouter.finalCommand(List.of("call Chinna","call Ramesh"),new float[]{.9f,.1f},apps,contacts).target.equals("chinna"),"weak conflicting alt ignored");
+    check(VoiceRouter.finalCommand(List.of("call Chinna","వద్దు"),null,apps,contacts).kind==VoiceRouter.Kind.AMBIGUOUS,"negative alternative blocks direct call");
+    check(VoiceRouter.finalCommand(List.of("call Chinna no"),null,apps,contacts).kind==VoiceRouter.Kind.STOP,"English negation");
+    check(VoiceRouter.finalCommand(List.of("చిన్నాకి కాల్ వద్దు"),null,apps,contacts).kind==VoiceRouter.Kind.STOP,"Telugu negation");
+    check(VoiceRouter.finalCommand(List.of("चिन्ना को कॉल मत करो"),null,apps,contacts).kind==VoiceRouter.Kind.STOP,"Hindi negation");
+    check(VoiceRouter.finalCommand(List.of("Chinna"),null,apps,contacts).kind==VoiceRouter.Kind.UNKNOWN,"bare nickname never calls");
+    check(VoiceRouter.finalCommand(List.of(),null,apps,contacts).kind==VoiceRouter.Kind.UNKNOWN,"silence never calls");
+    check(VoiceRouter.finalCommand(List.of("Ramesh actually no Chinna call"),null,apps,contacts).target.equals("chinna"),"self correction direct call");
+    check(VoiceRouter.finalCommand(List.of("వాట్సాప్ ఓపెన్ చెయ్"),null,apps,contacts).target.equals("com.whatsapp"),"direct Telugu app launch");
     System.out.println(count+" checks passed");
   }
 }

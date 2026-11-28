@@ -33,7 +33,12 @@ public final class MainActivity extends Activity {
     private SpeechRecognizer recognizer;
     private VoiceRouter.Command pending;
     private boolean foreground=false,settings=false,listening=false,speaking=false,ttsReady=false,externalVoice=false,requestingMic=false;
-    private int speechGeneration=0,recognitionGeneration=0,retries=0;
+    private int speechGeneration=0,recognitionGeneration=0,retries=0,recognitionAttempts=0;
+    private static final long INITIAL_LISTEN_MS=15000, SPEECH_LIMIT_MS=45000;
+    private long listeningStarted=0,callRequestedAt=0;
+    private boolean requestingCall=false,voiceResultPending=false;
+    private String callPermissionTarget="";
+    private Runnable recognitionRestart;
     private Runnable silenceTimer,ttsAfter;
     private String lastPrompt="",expectedUtterance="",lastHeard="",lastStatus="";
     private String page="home";
@@ -137,7 +142,7 @@ public final class MainActivity extends Activity {
     }
     private void status(String value){lastStatus=value;if(diagnostic!=null&&!settings)diagnostic.setText(value);}
     private void home(boolean clearTranscript){
-        cancelRecognition();stopSpeech();pending=null;page="home";retries=0;
+        cancelRecognition();stopSpeech();pending=null;page="home";retries=0;recognitionAttempts=0;listeningStarted=0;
         if(clearTranscript){lastHeard="";lastStatus="";}
         if(settings)return;
         String name=data.elder();
@@ -149,9 +154,10 @@ public final class MainActivity extends Activity {
     private void onOrb(){
         if(settings)return;
         if(recorder!=null){finishRecording(true);return;}
-        if(speaking)return; // don't let the microphone recognise Sannidhi's own speech
+        if(speaking||externalVoice||requestingCall||voiceResultPending)return; // avoid capturing our own voice
         if(listening){cancelRecognition();home(false);return;}
         if(page.equals("home")){page="listen";pending=null;retries=0;lastHeard="";lastStatus="";}
+        listeningStarted=0;recognitionAttempts=0;
         startRecognition();
     }
 
@@ -191,89 +197,140 @@ public final class MainActivity extends Activity {
     private void cancelSilence(){if(silenceTimer!=null){ui.removeCallbacks(silenceTimer);silenceTimer=null;}}
     private void cancelRecognition(){
         recognitionGeneration++;listening=false;cancelSilence();
+        if(recognitionRestart!=null){ui.removeCallbacks(recognitionRestart);recognitionRestart=null;}
         SpeechRecognizer old=recognizer;recognizer=null;
         if(old!=null){try{old.cancel();old.destroy();}catch(Exception ignored){}}
     }
+    private Intent recognitionIntent(){
+        Intent input=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        input.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        input.putExtra(RecognizerIntent.EXTRA_LANGUAGE,data.locale());
+        input.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
+        input.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
+        // These are advisory to the installed speech engine. Give natural
+        // pauses more room where supported; do not execute partial guesses.
+        input.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,2500L);
+        input.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1800L);
+        if(data.flag("offline",false))input.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
+        return input;
+    }
     private void startRecognition(){
-        if(!foreground||settings||speaking||recorder!=null||listening)return;
+        if(!foreground||settings||speaking||recorder!=null||listening||externalVoice||requestingCall)return;
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             requestingMic=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);return;
         }
         boolean offline=data.flag("offline",false);
+        if(listeningStarted==0)listeningStarted=SystemClock.elapsedRealtime();
+        if(!offline&&data.flag("system_voice",false)){launchSystemVoice();return;}
         if(offline&&(Build.VERSION.SDK_INT<31||!SpeechRecognizer.isOnDeviceRecognitionAvailable(this))){
-            status(l("ఈ ఫోన్లో ఆఫ్‌లైన్ వాయిస్ అందుబాటులో లేదు.","इस फ़ोन पर ऑफ़लाइन पहचान उपलब्ध नहीं है।","On-device recognizer unavailable. Change the offline setting."));home(false);return;
+            home(false);status(l("ఈ ఫోన్లో ఆఫ్‌లైన్ వాయిస్ లేదు. సెట్టింగ్స్ చూడండి.","इस फ़ोन पर ऑफ़लाइन पहचान उपलब्ध नहीं है।","On-device recognizer unavailable. Check settings."));return;
         }
         if(!offline&&!SpeechRecognizer.isRecognitionAvailable(this)){
-            status(l("ఫోన్లో వాయిస్ సర్వీస్ లేదు. సెట్టింగ్స్ చూడండి.","फ़ोन की स्पीच सेवा उपलब्ध नहीं है।","Android speech service unavailable. Check caregiver settings."));home(false);return;
+            launchSystemVoice();return;
         }
         cancelRecognition();int generation=++recognitionGeneration;
+        recognitionAttempts++;
         try{
             recognizer=offline&&Build.VERSION.SDK_INT>=31?SpeechRecognizer.createOnDeviceSpeechRecognizer(this):SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(new RecognitionListener(){
+                boolean heardSpeech=false;
                 boolean valid(){return generation==recognitionGeneration&&recognizer!=null;}
                 @Override public void onReadyForSpeech(Bundle params){
                     if(!valid())return;
                     listening=true;orb.setText("●");orb.setContentDescription("Listening");
-                    status(l("వింటున్నాను…","सुन रही हूँ…","Listening…"));
-                    cancelSilence();silenceTimer=()->{
-                        if(!valid())return;
-                        cancelRecognition();status(l("మాట వినిపించలేదు. మళ్లీ మైక్ తాకండి.","कोई आवाज़ नहीं आई। फिर माइक छूएँ।","No speech detected. Tap the microphone to try again."));home(false);
-                    };ui.postDelayed(silenceTimer,8000);
+                    status(l("వింటున్నాను… మాట్లాడండి.","सुन रही हूँ… बोलिए।","Listening… speak now."));
+                    cancelSilence();silenceTimer=()->{if(valid())quietHome();};
+                    long remaining=INITIAL_LISTEN_MS-(SystemClock.elapsedRealtime()-listeningStarted);
+                    ui.postDelayed(silenceTimer,Math.max(4000,remaining));
                 }
                 @Override public void onBeginningOfSpeech(){if(valid()){
-                    cancelSilence();
-                    silenceTimer=()->{if(valid()){cancelRecognition();recognitionError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT);}};
-                    ui.postDelayed(silenceTimer,30000);
+                    heardSpeech=true;cancelSilence();
+                    silenceTimer=()->{if(valid()){cancelRecognition();quietHome();}};
+                    ui.postDelayed(silenceTimer,SPEECH_LIMIT_MS);
                 }}
                 @Override public void onRmsChanged(float rms){}
                 @Override public void onBufferReceived(byte[] bytes){}
-                @Override public void onEndOfSpeech(){if(valid()){cancelSilence();silenceTimer=()->{if(valid()){cancelRecognition();recognitionError(SpeechRecognizer.ERROR_CLIENT);}};ui.postDelayed(silenceTimer,15000);status(l("మీ మాట అర్థం చేసుకుంటున్నా…","आपकी बात समझ रही हूँ…","Understanding your words…"));}}
-                @Override public void onError(int error){if(valid()){cancelRecognition();recognitionError(error);}}
+                @Override public void onEndOfSpeech(){if(valid()){
+                    cancelSilence();silenceTimer=()->{if(valid()){cancelRecognition();recognitionError(SpeechRecognizer.ERROR_CLIENT,heardSpeech);}};
+                    ui.postDelayed(silenceTimer,15000);
+                    status(l("మీ మాట వింటున్నాను…","आपकी बात समझ रही हूँ…","Processing your words…"));
+                }}
+                @Override public void onError(int error){if(valid()){cancelRecognition();recognitionError(error,heardSpeech);}}
                 @Override public void onResults(Bundle results){
                     if(!valid())return;
                     ArrayList<String> values=results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    cancelRecognition();handleResults(values==null?Collections.emptyList():values);
+                    float[] confidence=results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
+                    cancelRecognition();
+                    if(values==null||values.isEmpty()){recognitionError(SpeechRecognizer.ERROR_NO_MATCH,heardSpeech);return;}
+                    handleResults(values,confidence);
                 }
                 @Override public void onPartialResults(Bundle results){
-                    if(!valid())return;ArrayList<String> parts=results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if(parts!=null&&!parts.isEmpty()){heard.setText(l("వింటున్నా: ","सुन रही हूँ: ","Hearing: ")+parts.get(0));}
+                    if(!valid())return;
+                    ArrayList<String> parts=results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if(parts!=null&&!parts.isEmpty()&&!parts.get(0).trim().isEmpty()){
+                        if(!heardSpeech){
+                            heardSpeech=true;cancelSilence();
+                            silenceTimer=()->{if(valid())quietHome();};ui.postDelayed(silenceTimer,SPEECH_LIMIT_MS);
+                        }
+                        heard.setText(l("వింటున్నా: ","सुन रही हूँ: ","Hearing: ")+parts.get(0));
+                    }
                 }
                 @Override public void onEvent(int type,Bundle params){}
             });
-            if(page.equals("listen"))screen(l("చెప్పండి","जी, बताइए","I'm listening"),l("ఏం చేయమంటారు?","क्या कर दूँ?","What would you like me to do?"),"");
-            Intent input=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            input.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            input.putExtra(RecognizerIntent.EXTRA_LANGUAGE,data.locale());
-            input.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
-            input.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
-            if(offline)input.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
-            listening=true;status(l("మైక్ సిద్ధమవుతోంది…","माइक तैयार हो रहा है…","Preparing microphone…"));
-            recognizer.startListening(input);
-            // If the engine never emits ready/error, terminate the attempt
-            // instead of leaving a permanently listening screen.
-            silenceTimer=()->{if(generation==recognitionGeneration&&listening){cancelRecognition();recognitionError(SpeechRecognizer.ERROR_CLIENT);}};
+            listening=true;
+            if(page.equals("listen"))screen(l("చెప్పండి","जी, बताइए","I'm listening"),l("ఏం చేయమంటారు?","क्या कर दूँ?","What would you like me to do?"),l("మాట పూర్తయ్యే వరకు చెప్పండి","पूरी बात बोलिए","Speak your complete command"));
+            orb.setText("●");status(l("మైక్ సిద్ధమవుతోంది…","माइक तैयार हो रहा है…","Preparing microphone…"));
+            silenceTimer=()->{if(generation==recognitionGeneration&&listening){cancelRecognition();recognitionError(SpeechRecognizer.ERROR_CLIENT,false);}};
             ui.postDelayed(silenceTimer,15000);
-        }catch(Exception failure){cancelRecognition();recognitionError(SpeechRecognizer.ERROR_CLIENT);}
+            recognizer.startListening(recognitionIntent());
+        }catch(Exception failure){cancelRecognition();recognitionError(SpeechRecognizer.ERROR_CLIENT,false);}
     }
-    private void recognitionError(int error){
-        if(!foreground||settings)return;
-        if(error==SpeechRecognizer.ERROR_NO_MATCH||error==SpeechRecognizer.ERROR_SPEECH_TIMEOUT){
-            retry(l("మాట స్పష్టంగా వినిపించలేదు. ఇంకోసారి చెప్పండి.","आवाज़ साफ़ नहीं आई। फिर बोलिए।","No clear speech was detected. Please try once more."));
-        }else{
-            String reason;
-            if(error==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)reason=l("మైక్ పర్మిషన్ ఇవ్వాలి.","माइक की अनुमति चाहिए।","Microphone permission is required.");
-            else if(error==SpeechRecognizer.ERROR_NETWORK||error==SpeechRecognizer.ERROR_NETWORK_TIMEOUT)reason=l("వాయిస్ సర్వీస్‌కి కనెక్షన్ లేదు.","स्पीच सेवा से कनेक्शन नहीं है।","Speech service network connection failed.");
-            else if(error==SpeechRecognizer.ERROR_AUDIO)reason=l("మైక్ పని చేయడం లేదు.","माइक काम नहीं कर रहा।","Microphone audio is unavailable.");
-            else if(error==12||error==13)reason=l("ఈ భాష వాయిస్ మోడల్ అందుబాటులో లేదు.","इस भाषा का स्पीच मॉडल उपलब्ध नहीं है।","Selected language recognition model is unavailable.");
-            else reason=l("వాయిస్ సర్వీస్ సమస్య. మళ్లీ మైక్ తాకండి.","स्पीच सेवा में दिक्कत है। फिर माइक छूएँ।","Android speech service error. Tap the mic or check settings.");
-            home(false);status(reason+" ("+error+")");speak(reason,null,false);
+    private void quietHome(){
+        home(false);status("");
+    }
+    private void launchSystemVoice(){
+        if(!foreground||settings||externalVoice||data.flag("offline",false))return;
+        cancelRecognition();externalVoice=true;
+        Intent intent=recognitionIntent();
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT,l("చెప్పండి, ఏం చేయమంటారు?","जी, क्या करना है?","Speak your complete command"));
+        status(l("ఫోన్ వాయిస్ ఇన్‌పుట్ తెరుస్తున్నా…","फ़ोन का वॉइस इनपुट खोल रही हूँ…","Opening Android voice input…"));
+        try{startActivityForResult(intent,SYSTEM_VOICE);}
+        catch(Exception e){externalVoice=false;home(false);status(l("ఫోన్ వాయిస్ సేవ అందుబాటులో లేదు. సెట్టింగ్స్ చూడండి.","फ़ोन की स्पीच सेवा उपलब्ध नहीं है।","Android voice input is unavailable. Check caregiver settings."));}
+    }
+    private void recognitionError(int error,boolean heardSpeech){
+        if(!foreground||settings||externalVoice||requestingMic||requestingCall)return;
+        long elapsed=SystemClock.elapsedRealtime()-listeningStarted;
+        boolean silence=error==SpeechRecognizer.ERROR_NO_MATCH||error==SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+        boolean transientError=error==SpeechRecognizer.ERROR_RECOGNIZER_BUSY||error==SpeechRecognizer.ERROR_CLIENT||error==SpeechRecognizer.ERROR_SERVER||error==SpeechRecognizer.ERROR_SERVER_DISCONNECTED;
+        // No spoken error messages: never compete with the elder's microphone.
+        // Retry quietly once, and offer the system recognition UI if the engine
+        // fails unusually quickly, not merely because the elder is silent.
+        if((silence||transientError)&&recognitionAttempts<2&&elapsed<INITIAL_LISTEN_MS){
+            listening=true;status(l("వింటున్నాను…","सुन रही हूँ…","Listening…"));
+            recognitionRestart=()->{recognitionRestart=null;listening=false;if(foreground&&!settings&&!speaking)startRecognition();};
+            ui.postDelayed(recognitionRestart,650);return;
         }
+        if(!data.flag("offline",false)&&(transientError||(silence&&elapsed<INITIAL_LISTEN_MS/2&&recognitionAttempts>=2))){
+            launchSystemVoice();return;
+        }
+        if(silence){
+            if(!heardSpeech){quietHome();return;}
+            home(false);status(l("మళ్లీ మైక్ తాకి చెప్పండి.","फिर माइक छूकर बोलिए।","Tap the microphone to try again."));return;
+        }
+        String reason;
+        if(error==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)reason=l("మైక్ పర్మిషన్ ఇవ్వాలి.","माइक की अनुमति चाहिए।","Microphone permission is required.");
+        else if(error==SpeechRecognizer.ERROR_NETWORK||error==SpeechRecognizer.ERROR_NETWORK_TIMEOUT)reason=l("వాయిస్ సేవకు కనెక్షన్ లేదు.","स्पीच सेवा से कनेक्शन नहीं है।","Speech service network connection failed.");
+        else if(error==SpeechRecognizer.ERROR_AUDIO)reason=l("మైక్ అందుబాటులో లేదు.","माइक उपलब्ध नहीं है।","Microphone audio is unavailable.");
+        else if(error==12||error==13)reason=l("ఈ భాష వాయిస్ మోడల్ లేదు.","इस भाषा का स्पीच मॉडल उपलब्ध नहीं है।","Selected language model is unavailable.");
+        else reason=l("వాయిస్ సెట్టింగ్స్ చూడండి.","स्पीच सेटिंग देखें।","Check Android speech settings.");
+        home(false);status(reason+" ("+error+")");
     }
     private void retry(String prompt){
-        if(++retries>1){
-            home(false);status(l("మళ్లీ మైక్ తాకి ప్రయత్నించండి.","फिर माइक छूकर कोशिश करें।","Tap the microphone to try again."));return;
-        }
-        status(prompt);speak(prompt,this::startRecognition,true);
+        // A completed, unrecognised command is different from silence. Show
+        // a short, quiet instruction and wait for the next deliberate tap.
+        cancelRecognition();listeningStarted=0;recognitionAttempts=0;
+        if(pending==null){home(false);}else if(++retries>1){home(false);}
+        status(prompt);
     }
     private void applyVoice(){
         if(!ttsReady||tts==null)return;
@@ -322,11 +379,12 @@ public final class MainActivity extends Activity {
         if(after!=null)ui.postDelayed(()->{if(gen==speechGeneration&&foreground&&!settings)after.run();},550);
     }
 
-    private void handleResults(List<String> values){
+    private void handleResults(List<String> values,float[] confidence){
         if(!foreground||settings||recorder!=null)return;
         ArrayList<String> nonempty=new ArrayList<>();
         for(String value:values)if(value!=null&&!value.trim().isEmpty()&&nonempty.size()<5)nonempty.add(value);
-        if(nonempty.isEmpty()){recognitionError(SpeechRecognizer.ERROR_NO_MATCH);return;}
+        if(nonempty.isEmpty()){quietHome();return;}
+        listeningStarted=0;recognitionAttempts=0;
         lastHeard=nonempty.get(0);
         status("");heard.setText(l("విన్న మాట: ","सुना: ","Heard: ")+lastHeard);
         if(VoiceRouter.isReplay(lastHeard)&&!lastPrompt.isEmpty()){speak(lastPrompt,this::startRecognition,false);return;}
@@ -338,52 +396,23 @@ public final class MainActivity extends Activity {
             }
             retry(l("ఈ పని చేయమంటారా, వద్దా? స్క్రీన్ మీద ఉన్న మాట చెప్పండి.","करना है या नहीं? स्क्रीन पर लिखा जवाब बोलिए।","Please say the exact confirmation or cancellation shown."));return;
         }
-        VoiceRouter.Command command=VoiceRouter.alternatives(nonempty,apps,data.contacts());
+        VoiceRouter.Command command=VoiceRouter.finalCommand(nonempty,confidence,apps,data.contacts());
         if(command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS){
             retry(command.kind==VoiceRouter.Kind.AMBIGUOUS?
-                l("రెండు మాటలు వినిపించాయి. ఒక్క యాప్ లేదా ఒకరి పేరు చెప్పండి.","दो अलग बातें सुनाई दीं। एक नाम बोलिए।","I heard different commands. Say one app or contact name."):
-                l("మీ మాట వినిపించింది. ఈ పని ఇంకా అర్థం కాలేదు. యాప్ పేరు లేదా కాల్ చెప్పండి.","आपकी आवाज़ सुनी। यह काम समझ नहीं आया। ऐप का नाम या कॉल बोलिए।","I heard your words, but don't recognise that command. Say an app name or a call."));
+                l("ఒక్క పేరు చెప్పండి. మళ్లీ మైక్ తాకండి.","एक नाम बोलिए। फिर माइक छूएँ।","Tap the mic and say one name clearly."):
+                l("మళ్లీ మైక్ తాకి ఏం చేయాలో చెప్పండి.","फिर माइक छूकर बताइए क्या करना है।","Tap the mic and say what to do."));
             return;
         }
         retries=0;
         switch(command.kind){
-            case START: page="listen";speak(l("చెప్పండి.","जी, बोलिए।","Tell me."),this::startRecognition,true);break;
+            case START: page="listen";startRecognition();break;
             case STOP:home(false);speak(l("సరే అండి.","ठीक है जी।","Okay."),null,false);break;
             case REPLAY: if(!lastPrompt.isEmpty())speak(lastPrompt,this::startRecognition,false);else home(false);break;
             case STOP_RECORD:home(false);status(l("రికార్డింగ్ లేదు.","रिकॉर्डिंग चालू नहीं है।","There is no active recording."));break;
             case PLAY_RECORDINGS:showRecordings();break;
-            default:askConfirmation(command);break;
+            case OPEN:case CALL:case RECORD:case MEDICINE:case FAMILY_ALERT:execute(command);break;
+            default:home(false);break;
         }
-    }
-    private void askConfirmation(VoiceRouter.Command c){
-        pending=c;page="confirm";
-        String title,positive,speech;
-        switch(c.kind){
-            case OPEN:
-                VoiceRouter.Item app=appFor(c.target);
-                if(app==null){home(false);status("App is not installed.");return;}
-                String appName=appLabel(app);
-                title=l(appName+" ఓపెన్ చేయనా?",appName+" खोल दूँ?","Open "+app.label+"?");
-                positive=l("ఓపెన్ చెయ్","खोल दो","Open");break;
-            case CALL:
-                String name=data.display(c.target);
-                title=l(name+"కి కాల్ చేయనా?",name+" को कॉल करूँ?","Call "+data.get("name_"+c.target,c.target)+"?");
-                positive=l("కాల్ చెయ్","कॉल करो","Call");break;
-            case RECORD:
-                title=l("ఆడియో రికార్డ్ చేయనా?","आवाज़ रिकॉर्ड करूँ?","Record your voice?");
-                positive=l("రికార్డ్ చెయ్","रिकॉर्ड करो","Record");break;
-            case MEDICINE:
-                title=l("మాత్ర వేసుకున్నట్టు సేవ్ చేయనా?","दवा लेने की बात सेव करूँ?","Save your reported dose?");
-                positive=l("సేవ్ చెయ్","सेव करो","Save");break;
-            case FAMILY_ALERT:
-                title=l("ఇంట్లో వాళ్లకి చెప్పనా?","घर वालों को बता दूँ?","Prepare a family warning?");
-                positive=l("చెప్పు","बता दो","Tell family");break;
-            default:home(false);return;
-        }
-        String negative=l("వద్దు","मत करो","No");
-        speech=title+" "+l(positive+" అనండి. లేదంటే, వద్దు అనండి।",positive+" बोलिए। नहीं तो, मत करो बोलिए।","Say "+positive+". Otherwise, say no.");
-        screen(title,l("మీరు చెప్పాకే చేస్తాను.","आपके कहने पर ही करूँगी।","I will act only after your confirmation."),positive+"   /   "+negative);
-        speak(speech,this::startRecognition,true);
     }
     private void execute(VoiceRouter.Command c){
         switch(c.kind){
@@ -400,29 +429,48 @@ public final class MainActivity extends Activity {
         if(app==null){home(false);status("This app is not currently installed.");return;}
         Intent intent=getPackageManager().getLaunchIntentForPackage(pack);
         if(intent==null){home(false);status("The installed app could not be opened.");return;}
-        String name=appLabel(app);page="result";
-        String words=l("సరే, "+name+" ఓపెన్ చేస్తున్నా.","ठीक है, "+name+" खोल रही हूँ।","Opening "+name+".");
-        screen(words,"","");
-        speak(words,()->{home(false);try{startActivity(intent);}catch(Exception e){status("Android could not open "+name);}},true);
+        String name=appLabel(app);
+        home(false);status(l(name+" ఓపెన్ చేస్తున్నా.",name+" खोल रही हूँ।","Opening "+name+"."));
+        // Never wait for a TTS callback before launching an app.
+        try{startActivity(intent);}catch(Exception e){status(l("యాప్ తెరవలేదు.","ऐप नहीं खुला।","Android could not open "+name));}
     }
     private void callContact(String id){
         String number=data.phone(id);if(number.isEmpty()){
             home(false);status(l("ఈ నంబర్ ముందుగా సెట్టింగ్స్‌లో పెట్టండి.","पहले सेटिंग में नंबर जोड़ें।","Add this person's phone number in caregiver settings."));return;
         }
-        boolean direct=data.flag("direct_call",false)&&checkSelfPermission(Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED;
+        boolean direct=data.flag("direct_call",true);
+        if(direct&&checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){
+            // Android requires the owner to grant its Phone permission once.
+            // Do not ask the elder to repeat the already-clear voice command.
+            callPermissionTarget=id;callRequestedAt=SystemClock.elapsedRealtime();requestingCall=true;
+            cancelRecognition();stopSpeech();page="result";
+            screen(l(data.display(id)+"కి కాల్","कॉल: "+data.display(id),"Calling "+data.display(id)),
+                l("ఫోన్ పర్మిషన్ ఇవ్వండి.","फ़ोन की अनुमति दें।","Allow Phone permission to place the call."),"");
+            requestPermissions(new String[]{Manifest.permission.CALL_PHONE},CALL);return;
+        }
+        placeCall(id,direct&&checkSelfPermission(Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED);
+    }
+    private void placeCall(String id,boolean direct){
+        String number=data.phone(id);
+        if(!foreground||settings||number.isEmpty()){home(false);return;}
         Intent intent=new Intent(direct?Intent.ACTION_CALL:Intent.ACTION_DIAL,Uri.fromParts("tel",number,null));
-        String words=l("సరే, "+data.display(id)+"కి కాల్ చేస్తున్నా.","ठीक है, "+data.display(id)+" को कॉल कर रही हूँ।","Opening the call to "+data.display(id)+".");
-        page="result";screen(words,direct?"":l("ఫోన్‌లో కాల్ నొక్కండి.","फ़ोन में कॉल दबाइए।","Press Call in the system dialer."),"");
-        speak(words,()->{
-            home(false);try{startActivity(intent);}catch(Exception e){status("Phone dialer could not be opened.");}
-        },true);
+        home(false);
+        status(direct?l(data.display(id)+"కి కాల్ చేస్తున్నా.",data.display(id)+" को कॉल कर रही हूँ।","Calling "+data.display(id)+"."):
+            l("ఫోన్‌లో కాల్ నొక్కండి.","फ़ोन में कॉल दबाइए।","Press Call in the system dialer."));
+        try{startActivity(intent);}catch(Exception e){
+            // A missing phone capability or denied permission must never dial blindly.
+            if(direct)try{startActivity(new Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",number,null)));return;}catch(Exception ignored){}
+            status(l("కాల్ చేయడం కుదరలేదు.","कॉल नहीं लग सकी।","Phone dialer could not be opened."));
+        }
     }
     private void saveDose(VoiceRouter.Command c){
         String stamp=new SimpleDateFormat("dd MMM yyyy, h:mm a",Locale.US).format(new Date());
         data.set("last_dose",stamp);
         if(c.remind)scheduleReminder();
         home(false);String msg=l("సరే, మాత్ర వేసుకున్నట్టు సేవ్ చేశా.","ठीक है, दवा की बात सेव हो गई।","Your reported dose is saved.");
-        speak(msg,()->{if(!c.target.isEmpty())composeFamily(c.target,"Sannidhi: The elder reported taking their BP tablet. Please check with them.");},true);
+        if(!c.target.isEmpty()){
+            status(msg);composeFamily(c.target,"Sannidhi: The elder reported taking their BP tablet. Please check with them.");
+        }else speak(msg,null,true);
     }
     private void scheduleReminder(){
         int hour=21,minute=0;
@@ -472,7 +520,7 @@ public final class MainActivity extends Activity {
         if(save){status(l("రికార్డింగ్ సేవ్ అయింది.","रिकॉर्डिंग सेव हो गई।","Recording saved. Say Play recordings to listen."));if(foreground)speak(l("రికార్డింగ్ సేవ్ అయింది.","रिकॉर्डिंग सेव हो गई।","Recording saved."),null,false);}
     }
     private void checkAlerts(){
-        if(!foreground||settings||page.equals("alert"))return;
+        if(!foreground||settings||!page.equals("home")||listening||speaking||externalVoice||voiceResultPending||requestingCall)return;
         String alert=data.get("pending_alert","");
         if(!alert.isEmpty()){
             data.set("pending_alert","");stopSpeech();cancelRecognition();pending=new VoiceRouter.Command(VoiceRouter.Kind.FAMILY_ALERT);
@@ -531,6 +579,7 @@ public final class MainActivity extends Activity {
         add(list,text("Speaking language",15,GREEN,true),-2);add(list,language,52);
         Switch offline=new Switch(this);offline.setText("Only on-device speech recognition (if available)");offline.setTextColor(GREEN);offline.setChecked(data.flag("offline",false));add(list,offline,-2);
         add(list,text("The standard Android speech service may use internet. On-device recognition requires a supported language model.",13,GREEN,false),-2);
+        Switch systemVoice=new Switch(this);systemVoice.setText("Use Android system voice input (if in-app listening fails)");systemVoice.setTextColor(GREEN);systemVoice.setChecked(data.flag("system_voice",false));add(list,systemVoice,-2);
         ArrayList<EditText> names=new ArrayList<>(),numbers=new ArrayList<>(),aliases=new ArrayList<>();
         String[] ids={"chinna","ramesh","anjali"};
         String[] defaultNames={"Chinna","Ramesh","Anjali"};
@@ -541,7 +590,7 @@ public final class MainActivity extends Activity {
             aliases.add(field(list,"Additional nickname",data.get("alias_"+id,""),android.text.InputType.TYPE_CLASS_TEXT));
         }
         EditText reminder=field(list,"Evening reminder (24-hour HH:mm)",data.get("reminder_time","21:00"),android.text.InputType.TYPE_CLASS_DATETIME|android.text.InputType.TYPE_DATETIME_VARIATION_TIME);
-        Switch direct=new Switch(this);direct.setText("Direct calls after explicit voice confirmation");direct.setTextColor(GREEN);direct.setChecked(data.flag("direct_call",false)&&checkSelfPermission(Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED);add(list,direct,-2);
+        Switch direct=new Switch(this);direct.setText("Call directly after a clear voice command");direct.setTextColor(GREEN);direct.setChecked(data.flag("direct_call",true));add(list,direct,-2);
         direct.setOnCheckedChangeListener((view,checked)->{
             if(checked&&checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.CALL_PHONE},CALL);
             if(!checked)data.setFlag("direct_call",false);
@@ -569,8 +618,8 @@ public final class MainActivity extends Activity {
                 data.set("phone_"+ids[i],numbers.get(i).getText().toString());
                 data.set("alias_"+ids[i],aliases.get(i).getText().toString().trim());
             }
-            data.setFlag("offline",offline.isChecked());data.set("reminder_time",proposed);
-            data.setFlag("direct_call",direct.isChecked()&&checkSelfPermission(Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED);
+            data.setFlag("offline",offline.isChecked());data.setFlag("system_voice",systemVoice.isChecked());data.set("reminder_time",proposed);
+            data.setFlag("direct_call",direct.isChecked());
             data.setFlag("guardian_enabled",guardian.isChecked());
             applyVoice();buildLauncher();home(true);
         });add(list,save,-2);
@@ -578,13 +627,9 @@ public final class MainActivity extends Activity {
         add(list,text("Last heard: "+(lastHeard.isEmpty()?"—":lastHeard)+"\nLast dose: "+data.get("last_dose","—")+"\nNext reminder: "+data.get("next_reminder","—"),15,GREEN,false),-2);
         Button system=button("Test Android's system voice input",GREEN);
         system.setOnClickListener(v->{
-            buildLauncher();home(true);page="listen";externalVoice=true;
-            Intent intent=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE,data.locale());
-            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
-            if(data.flag("offline",false)){externalVoice=false;status("System dialog may use online speech. Disable offline-only mode before using it.");home(false);return;}
-            try{startActivityForResult(intent,SYSTEM_VOICE);}catch(Exception e){externalVoice=false;home(false);status("Android system recognition dialog unavailable.");}
+            buildLauncher();home(true);page="listen";
+            if(data.flag("offline",false)){home(false);status("System input may use online speech. Disable offline-only mode first.");return;}
+            launchSystemVoice();
         });add(list,system,-2);
         Button test=button("Test a suspected scam warning",GREEN);
         test.setOnClickListener(v->{buildLauncher();home(true);data.set("pending_alert",Long.toString(System.currentTimeMillis()));checkAlerts();});add(list,test,-2);
@@ -611,27 +656,38 @@ public final class MainActivity extends Activity {
             if(allowed){ui.postDelayed(()->{if(foreground&&!settings)startRecognition();},300);}
             else{home(false);status(l("మైక్ పర్మిషన్ ఇవ్వలేదు.","माइक की अनुमति नहीं दी गई।","Microphone permission denied. Enable it in Android settings."));}
         }else if(code==CALL){
-            if(!allowed)data.setFlag("direct_call",false);
-            Toast.makeText(this,allowed?"Permission granted. Save settings to enable direct calls.":"Direct calls disabled; the dialer is still available.",Toast.LENGTH_LONG).show();
+            if(requestingCall){
+                String id=callPermissionTarget;long age=SystemClock.elapsedRealtime()-callRequestedAt;
+                requestingCall=false;callPermissionTarget="";
+                if(allowed&&age<45000&&!id.isEmpty()){
+                    ui.postDelayed(()->{if(foreground&&!settings&&page.equals("result"))placeCall(id,true);},350);
+                }else{
+                    home(false);status(l("ఫోన్ పర్మిషన్ లేక కాల్ చేయలేదు.","फ़ोन की अनुमति नहीं मिली। कॉल नहीं की।","Phone permission not granted; no call placed."));
+                }
+            }else{
+                if(!allowed)data.setFlag("direct_call",false);
+                Toast.makeText(this,allowed?"Phone permission granted. Save settings.":"Direct calls disabled; the dialer is still available.",Toast.LENGTH_LONG).show();
+            }
         }else if(code==NOTIFY&&!allowed)Toast.makeText(this,"Background safety and medicine notifications will be unavailable.",Toast.LENGTH_LONG).show();
     }
     @Override public void onActivityResult(int code,int result,Intent intent){
         super.onActivityResult(code,result,intent);
         if(code==SYSTEM_VOICE){
-            externalVoice=false;
+            externalVoice=false;voiceResultPending=true;
             ArrayList<String> values=result==RESULT_OK&&intent!=null?intent.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS):null;
-            ui.postDelayed(()->{if(foreground){if(values!=null)handleResults(values);else{home(false);status("System voice test canceled.");}}},350);
+            float[] confidence=result==RESULT_OK&&intent!=null?intent.getFloatArrayExtra(RecognizerIntent.EXTRA_CONFIDENCE_SCORES):null;
+            ui.postDelayed(()->{voiceResultPending=false;if(foreground&&!settings){if(values!=null&&!values.isEmpty())handleResults(values,confidence);else quietHome();}},350);
         }
     }
     @Override protected void onResume(){
         super.onResume();foreground=true;refreshApps();
-        if(!settings&&recorder==null&&!externalVoice&&!requestingMic)checkAlerts();
+        if(!settings&&recorder==null&&!externalVoice&&!requestingMic&&!requestingCall&&!voiceResultPending)checkAlerts();
     }
     @Override protected void onPause(){
         super.onPause();foreground=false;cancelRecognition();stopSpeech();releasePlayer();
         if(recorder!=null)finishRecording(true);
         // Never leave a pending authorization when the elder leaves the app.
-        if(!settings&&!externalVoice&&!requestingMic)home(false);
+        if(!settings&&!externalVoice&&!requestingMic&&!requestingCall&&!voiceResultPending)home(false);
     }
     @Override protected void onDestroy(){
         foreground=false;cancelRecognition();stopSpeech();releasePlayer();if(recorder!=null)finishRecording(false);
