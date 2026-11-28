@@ -57,9 +57,11 @@ public final class VoiceRouter {
     private static List<Item> matches(String s,List<Item> list){
         List<Item> out=new ArrayList<>();
         for(Item i:list)if(has(s,i.aliases.toArray(new String[0])))out.add(i);
-        // Prefer longer explicit app labels, e.g. Google Maps over Google.
-        out.removeIf(item->out.size()>1&&item.label.equalsIgnoreCase("Google")&&
-            out.stream().anyMatch(other->other!=item&&other.label.startsWith("Google ")));
+        // Prefer a more specific matching label only when the longer
+        // name actually occurs in the command, and retain unrelated conflicts.
+        List<Item> snapshot=new ArrayList<>(out);
+        out.removeIf(item->snapshot.stream().anyMatch(other->other!=item&&
+            norm(other.label).startsWith(norm(item.label)+" ")&&has(s,other.aliases.toArray(new String[0]))));
         return out;
     }
     private static List<Item> contactMatches(String text,List<Item> list){
@@ -77,6 +79,9 @@ public final class VoiceRouter {
             }
         }
         return out;
+    }
+    static boolean isOpenRequest(String text){
+        return has(norm(text),"open","launch","ఓపెన్","ఓపెను","తెరువు","తెరవండి","తెరచు","తెరిచి పెట్టు","ఖోలో","खोलो","खोल दो","खोल","ओपन","kholo","khol do");
     }
     public static Command parse(String text,List<Item> apps,List<Item> contacts){
         String s=norm(text);
@@ -99,7 +104,7 @@ public final class VoiceRouter {
             if(tell&&who.size()!=1)return new Command(Kind.AMBIGUOUS);
             return new Command(Kind.MEDICINE,tell?who.get(0).id:"",has(s,"remind","gurthu","gurtu","గుర్తు","రాత్రి","night","याद","रात"));
         }
-        if(has(s,"open","launch","ఓపెన్","ఓపెను","తెరువు","తెరవండి","తెరిచి పెట్టు","ఓపెన్ చెయ్యి","open cheyyi","खोलो","खोल दो","खोल","ओपन","kholo","khol do")){
+        if(isOpenRequest(s)){
             List<Item> found=matches(correction(s),apps);
             if(found.size()==1)return new Command(Kind.OPEN,found.get(0).id);
             return new Command(found.isEmpty()?Kind.UNKNOWN:Kind.AMBIGUOUS);

@@ -15,7 +15,7 @@
     </queries>
     <application android:theme="@style/AppTheme" android:label="Sannidhi"
         android:allowBackup="false" android:usesCleartextTraffic="false" android:icon="@drawable/ic_launcher">
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

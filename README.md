@@ -45,7 +45,7 @@ You do not need a server, Google Cloud key, OpenAI key or web account.
 The device's default speech recognition service may need an internet
 connection and the relevant language pack.
 
-## Version 1.3: usability demo
+## Version 1.4: audible direct-action demo
 
 - Hold **Sannidhi** to open caregiver settings. Choose Telugu, Hindi, or
   English; preview the phone's installed voice. The phrase set is simplified
@@ -61,7 +61,10 @@ connection and the relevant language pack.
   full device call log or a private SMS/WhatsApp inbox. No raw messages, OTPs,
   phone numbers or saved speech transcripts are retained in the history.
 - Silence and cancellation do not cause spoken errors or unsolicited “okay.”
-  Tapping the orb interrupts TTS immediately and opens a new listening session.
+  Sannidhi greets the elder when ready and speaks a short, natural statement
+  before opening an app, calling, or starting a recording. The action follows
+  automatically; speech completion has a bounded 3.2-second deadline, never
+  a yes/no question. Tapping the orb interrupts speech immediately and opens a new listening session.
   On compatible devices the optional foreground echo-cancelled detector
   attempts to stop speech when the elder speaks. The device may not support
   acoustic echo cancellation or the first part of an interruption may be
@@ -83,10 +86,10 @@ connection and the relevant language pack.
 | Open Sannidhi | Large clock, greeting, one mic orb |
 | Tap mic once, speak “వాట్సాప్ ఓపెన్ చెయ్” | Recognised words appear; immediately opens installed WhatsApp |
 | Say “వద్దు” or “కాల్ వద్దు” | Returns to home; no action |
-| “Open YouTube”, “Open Camera”, or other installed name | Resolves the installed app label; launches directly when the name is unambiguous |
+| “Open Instagram”, “Open YouTube”, “Open Camera”, or other installed name | Speaks an acknowledgement; launches the matching installed app without confirmation |
 | “చిన్నాకి కాల్ చెయ్” | Calls the configured family number directly with Phone permission; no second question |
 | “ఆడియో రికార్డ్ చెయ్” | Records real audio into private app storage, with red timer |
-| Tap red stop or wait 60 seconds | Stops microphone and saves the audio |
+| Tap red stop or wait 5 minutes | Stops microphone and saves the audio |
 | “రికార్డింగ్స్ చూపించు” / “Play recordings” | Lists and plays saved clips |
 | “Morning BP tablet vesukunna, Ramesh ki cheppu, night malli gurthu chey” | Logs reported dose, schedules caregiver-configured reminder; opens WhatsApp draft if recipient exists |
 | Hold Sannidhi name | Opens caregiver settings and diagnostic controls |
@@ -112,9 +115,9 @@ the opened draft and tap Send.
 - The microphone shows its state, waits quietly for up to about 15 seconds
   for speech (the engine may endpoint earlier), and retries transient failures
   silently once. Silence returns to Home without any spoken error.
-- If the in-app recognizer repeatedly fails early, Sannidhi can open Android's
-  own voice-input dialog instead. Caregiver Settings also has a switch to use
-  this system input by default. Offline-only mode never falls back online.
+- Normal microphone taps never launch the external Android/Google voice dialog.
+  The built-in recognizer retries inside Sannidhi; the optional phone voice
+  diagnostic is only available when deliberately selected in caregiver settings.
 - A recognized-but-unknown command is different from a microphone problem.
   Network issues, missing regional language models, permission refusal
   and no speech have separate messages.
@@ -133,8 +136,11 @@ the opened draft and tap Send.
 ## Permissions and safety
 
 Grant **Microphone** for voice recognition and audio recording.
-The recorder is explicit, foreground-only, stops at 60 seconds or when
-the screen is left, and keeps audio in app-private storage. During
+The recorder is explicit, foreground-only, stops at five minutes or when
+the app fully leaves the screen, and keeps audio in app-private storage.
+It waits for the recognizer and speech playback to release the microphone,
+retries recorder setup once if the device is busy, keeps the screen awake,
+and preserves recordings across transient pauses while visible. During
 recording, recognition is paused to avoid capturing or transmitting
 the same microphone stream to two consumers. Stop uses the large red orb.
 

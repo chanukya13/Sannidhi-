@@ -53,6 +53,29 @@ public class RouterSelfTest {
     check(VoiceRouter.parse("call babu",apps,custom).target.equals("n1"),"custom Roman nickname");
     check(VoiceRouter.parse("రావికి కాల్ చెయ్",apps,custom).kind==VoiceRouter.Kind.UNKNOWN,"unmatched nickname never calls");
     check(VoiceRouter.parse("రవి రాజు కాదు పెద్దబ్బాయికి కాల్ చెయ్యి",apps,custom).target.equals("n1"),"custom nickname self-correction");
+    List<VoiceRouter.Item> moreApps=List.of(
+      new VoiceRouter.Item("com.instagram.android","Instagram",AppAliases.aliases("com.instagram.android","Instagram")),
+      new VoiceRouter.Item("com.instagram.lite","Instagram Lite",AppAliases.aliases("com.instagram.lite","Instagram Lite")),
+      new VoiceRouter.Item("com.facebook.katana","Facebook",AppAliases.aliases("com.facebook.katana","Facebook")),
+      new VoiceRouter.Item("org.telegram.messenger","Telegram",AppAliases.aliases("org.telegram.messenger","Telegram")),
+      new VoiceRouter.Item("com.spotify.music","Spotify",AppAliases.aliases("com.spotify.music","Spotify")),
+      new VoiceRouter.Item("camera","Camera",AppAliases.aliases("camera","Camera")),
+      new VoiceRouter.Item("gallery","Gallery",AppAliases.aliases("gallery","Gallery")),
+      new VoiceRouter.Item("com.some.app","My Notes",AppAliases.aliases("com.some.app","My Notes")));
+    check(VoiceRouter.finalCommand(List.of("open Instagram"),null,moreApps,contacts).target.equals("com.instagram.android"),"Instagram English");
+    check(VoiceRouter.finalCommand(List.of("ఇన్ స్టాగ్రామ్ ఓపెన్ చెయ్"),null,moreApps,contacts).target.equals("com.instagram.android"),"Instagram Telugu");
+    check(VoiceRouter.finalCommand(List.of("इंस्टाग्राम खोलो"),null,moreApps,contacts).target.equals("com.instagram.android"),"Instagram Hindi");
+    check(VoiceRouter.finalCommand(List.of("insta"),null,moreApps,contacts).target.equals("com.instagram.android"),"Instagram casual nickname");
+    check(VoiceRouter.finalCommand(List.of("open Instagram Lite"),null,moreApps,contacts).target.equals("com.instagram.lite"),"specific Lite app");
+    check(VoiceRouter.finalCommand(List.of("ఫేస్ బుక్ ఓపెన్ చెయ్"),null,moreApps,contacts).target.equals("com.facebook.katana"),"Facebook Telugu");
+    check(VoiceRouter.finalCommand(List.of("टेलीग्राम खोलो"),null,moreApps,contacts).target.equals("org.telegram.messenger"),"Telegram Hindi");
+    check(VoiceRouter.finalCommand(List.of("open Spotify"),null,moreApps,contacts).target.equals("com.spotify.music"),"Spotify");
+    check(VoiceRouter.finalCommand(List.of("కెమెరా తెరువు"),null,moreApps,contacts).target.equals("camera"),"camera Telugu");
+    check(VoiceRouter.finalCommand(List.of("गैलरी खोलो"),null,moreApps,contacts).target.equals("gallery"),"Gallery Hindi");
+    check(VoiceRouter.finalCommand(List.of("open My Notes"),null,moreApps,contacts).target.equals("com.some.app"),"other installed label");
+    check(VoiceRouter.finalCommand(List.of("open Instagram and Spotify"),null,moreApps,contacts).kind==VoiceRouter.Kind.AMBIGUOUS,"two different apps never guessed");
+    check(VoiceRouter.isOpenRequest("open not installed app"),"missing app request detected");
+    check(AppAliases.regionalLabel("com.instagram.android","Instagram","te").equals("ఇన్‌స్టాగ్రామ్"),"localized app audio label");
     System.out.println(count+" checks passed");
   }
 }
