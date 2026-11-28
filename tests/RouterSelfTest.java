@@ -96,6 +96,17 @@ public class RouterSelfTest {
     check(VoiceRouter.contactByName(List.of("no"),null,phone).kind==VoiceRouter.Kind.STOP,"explicit cancellation");
     check(VoiceRouter.contactByName(List.of("Anita work"),null,phone).target.equals("d5"),"qualified work contact");
     check(VoiceRouter.contactByName(List.of("yes"),null,phone).kind==VoiceRouter.Kind.UNKNOWN,"yes never calls");
+    List<VoiceRouter.Item> github=List.of(new VoiceRouter.Item("com.github.android","GitHub",AppAliases.aliases("com.github.android","GitHub")),new VoiceRouter.Item("other","GitLab","git lab"));
+    check(VoiceRouter.finalCommand(List.of("to open GitHub"),null,github,contacts).target.equals("com.github.android"),"requested GitHub phrase");
+    check(VoiceRouter.finalCommand(List.of("open git hub"),null,github,contacts).target.equals("com.github.android"),"GitHub spaced spelling");
+    check(VoiceRouter.finalCommand(List.of("open get hub"),null,github,contacts).target.equals("com.github.android"),"GitHub common transcription");
+    check(VoiceRouter.finalCommand(List.of("గిట్ హబ్ ఓపెన్ చెయ్"),null,github,contacts).target.equals("com.github.android"),"GitHub Telugu");
+    check(VoiceRouter.finalCommand(List.of("गिट हब खोलो"),null,github,contacts).target.equals("com.github.android"),"GitHub Hindi");
+    check(VoiceRouter.finalCommand(List.of("open GitHub"),null,AppAliases.knownItems(),contacts).target.equals("com.github.android"),"GitHub hidden app fallback");
+    check(VoiceRouter.fuzzyInstalledApp("open githb",github).target.equals("com.github.android"),"unique spelling mistake");
+    check(VoiceRouter.fuzzyInstalledApp("don't open githb",github).kind==VoiceRouter.Kind.UNKNOWN,"fuzzy negative command blocked");
+    check(VoiceRouter.fuzzyInstalledApp("call githb",github).kind==VoiceRouter.Kind.UNKNOWN,"fuzzy never calls");
+    check(VoiceRouter.fuzzyInstalledApp("open something else",github).kind==VoiceRouter.Kind.UNKNOWN,"unrelated app not guessed");
     System.out.println(count+" checks passed");
   }
 }

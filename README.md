@@ -45,7 +45,7 @@ You do not need a server, Google Cloud key, OpenAI key or web account.
 The device's default speech recognition service may need an internet
 connection and the relevant language pack.
 
-## Version 1.5: phone contacts, app discovery and accessible settings
+## Version 1.6: speech-language controls and reliable settings save
 
 - Tap **⚙ Settings** in the top-right corner (long-pressing Sannidhi also works). Choose Telugu, Hindi, or
   English; preview the phone's installed voice. The phrase set is simplified
@@ -91,6 +91,31 @@ connection and the relevant language pack.
   is embedded and no third-party AI API is used. Native Android voice input
   remains available with Flow mode off. Flow docs:
   https://docs.wisprflow.ai/articles/8858845757
+
+## v1.6 test checklist
+
+1. Open the top-right settings gear. Edit **Name shown on home screen**.
+   Check the live name preview. Tap the fixed **Save all changes & return**
+   at the bottom; the app stores every setting in a single preferences
+   transaction and immediately rebuilds the home screen with that name.
+2. For English app names, choose **Listening language → English (India)**.
+   This does not alter the regional speaking language or phrases. Auto
+   mode starts with Indian English and can switch to the selected regional
+   model on compatible phones with both models installed. If speech
+   recognition fails it retries inside the app using the regional model.
+3. Say "Open GitHub". The GitHub Android package and commonly transcribed
+   variants are now included, including Git Hub, Get Hub and regional
+   spellings. Installed-app lookup handles narrowly bounded spelling
+   mistakes only when one installed app uniquely matches. Calls are never
+   resolved using fuzzy spelling.
+4. If speech still fails, use **Settings → Test command without microphone**
+   and type the same command. This tests routing separately from audio.
+   The Settings diagnostic also displays the actual latest transcript,
+   language, recognition alternatives and engine error in memory only.
+
+Native Android recognition is still dependent on the installed speech
+service and language models. No unverified Wispr API key is claimed;
+the official Flow Android dictation field remains available.
 
 ## What to test on the phone
 

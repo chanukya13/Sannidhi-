@@ -30,6 +30,11 @@ public final class MainActivity extends Activity {
     private final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean requestingContacts=false,contactRetry=false,clarifyingCall=false,contactsLoaded=false;
     private int clarificationAttempts=0;
+    private String lastRecognitionLocale="";
+    private String lastRecognizerError="";
+    private List<String> lastAlternatives=Collections.emptyList();
+    private final Set<String> installedSpeechModels=new HashSet<>();
+    private SpeechRecognizer supportProbe;
     private List<String> pendingContactWords=Collections.emptyList();
     private float[] pendingContactConfidence;
     private long contactsRequestAt;
@@ -99,7 +104,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);data=new LocalData(this);NativeNotifications.setup(this);
         getWindow().setStatusBarColor(GREEN);getWindow().setNavigationBarColor(GREEN);
-        refreshApps();buildLauncher();home(false);
+        refreshApps();buildLauncher();home(false);probeSpeechSupport();
         tts=new TextToSpeech(this,status->ui.post(()->{
             ttsReady=status==TextToSpeech.SUCCESS;
             if(ttsReady){
@@ -141,7 +146,7 @@ public final class MainActivity extends Activity {
         orb.setOnClickListener(v->onOrb());
         heard=text("",15,MUTED,false);heard.setMaxLines(3);add(root,heard,-2);
         diagnostic=text("",13,MUTED,false);diagnostic.setMaxLines(3);add(root,diagnostic,-2);
-        TextView hint=text(l("పై కుడివైపు సెట్టింగ్స్","ऊपर दाईं ओर सेटिंग्स","Settings at the top right")+"  ·  v1.5",12,MUTED,false);
+        TextView hint=text(l("పై కుడివైపు సెట్టింగ్స్","ऊपर दाईं ओर सेटिंग्स","Settings at the top right")+"  ·  v1.6",12,MUTED,false);
         add(root,hint,-2);
     }
     private void screen(String title,String body,String instructions){
@@ -280,10 +285,48 @@ public final class MainActivity extends Activity {
         SpeechRecognizer old=recognizer;recognizer=null;
         if(old!=null){try{old.cancel();old.destroy();}catch(Exception ignored){}}
     }
+    private String recognitionLocale(){
+        String selected=data.listeningLanguage();
+        if(selected.equals("en-IN")||selected.equals("te-IN")||selected.equals("hi-IN"))return selected;
+        if(selected.equals("regional"))return data.locale();
+        // English app names are often transcribed more accurately with the
+        // Indian English model. On an actual failure, try the regional model.
+        if(!data.locale().equals("en-IN")&&(recognitionAttempts>1||clarificationAttempts>0))return data.locale();
+        return "en-IN";
+    }
+    private boolean bilingualReady(){
+        return Build.VERSION.SDK_INT>=34&&data.listeningLanguage().equals("auto")&&!data.locale().equals("en-IN")
+            &&installedSpeechModels.contains("en")&&installedSpeechModels.contains(Locale.forLanguageTag(data.locale()).getLanguage());
+    }
+    private void probeSpeechSupport(){
+        if(Build.VERSION.SDK_INT<33||!SpeechRecognizer.isRecognitionAvailable(this)||supportProbe!=null)return;
+        try{
+            supportProbe=SpeechRecognizer.createSpeechRecognizer(this);
+            Intent request=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            supportProbe.checkRecognitionSupport(request,getMainExecutor(),new RecognitionSupportCallback(){
+                @Override public void onSupportResult(RecognitionSupport result){
+                    installedSpeechModels.clear();
+                    for(String tag:result.getInstalledOnDeviceLanguages())installedSpeechModels.add(Locale.forLanguageTag(tag).getLanguage());
+                    closeSupportProbe();
+                }
+                @Override public void onError(int error){closeSupportProbe();}
+            });
+        }catch(Exception ignored){closeSupportProbe();}
+    }
+    private void closeSupportProbe(){
+        SpeechRecognizer probe=supportProbe;supportProbe=null;
+        if(probe!=null)try{probe.destroy();}catch(Exception ignored){}
+    }
     private Intent recognitionIntent(){
         Intent input=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         input.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        input.putExtra(RecognizerIntent.EXTRA_LANGUAGE,data.locale());
+        String locale=recognitionLocale();
+        lastRecognitionLocale=locale;
+        input.putExtra(RecognizerIntent.EXTRA_LANGUAGE,locale);
+        if(bilingualReady()&&recognitionAttempts<=1&&clarificationAttempts==0){
+            input.putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,RecognizerIntent.LANGUAGE_SWITCH_BALANCED);
+            input.putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,new ArrayList<>(Arrays.asList("en-IN",data.locale())));
+        }
         input.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,8);
         if(Build.VERSION.SDK_INT>=33){
             ArrayList<String> bias=AppAliases.publicBiasWords();
@@ -307,6 +350,7 @@ public final class MainActivity extends Activity {
         }
         boolean offline=data.flag("offline",false);
         if(listeningStarted==0)listeningStarted=SystemClock.elapsedRealtime();
+        closeSupportProbe();
         if(offline&&(Build.VERSION.SDK_INT<31||!SpeechRecognizer.isOnDeviceRecognitionAvailable(this))){
             home(false);status(l("ఈ ఫోన్లో ఆఫ్‌లైన్ వాయిస్ లేదు. సెట్టింగ్స్ చూడండి.","इस फ़ोन पर ऑफ़लाइन पहचान उपलब्ध नहीं है।","On-device recognizer unavailable. Check settings."));return;
         }
@@ -386,7 +430,8 @@ public final class MainActivity extends Activity {
         if(!foreground||settings||externalVoice||requestingMic||requestingCall)return;
         long elapsed=SystemClock.elapsedRealtime()-listeningStarted;
         boolean silence=error==SpeechRecognizer.ERROR_NO_MATCH||error==SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
-        boolean transientError=error==SpeechRecognizer.ERROR_RECOGNIZER_BUSY||error==SpeechRecognizer.ERROR_CLIENT||error==SpeechRecognizer.ERROR_SERVER||error==SpeechRecognizer.ERROR_SERVER_DISCONNECTED;
+        lastRecognizerError="Speech error "+error+" · "+lastRecognitionLocale;
+        boolean transientError=error==SpeechRecognizer.ERROR_RECOGNIZER_BUSY||error==SpeechRecognizer.ERROR_CLIENT||error==SpeechRecognizer.ERROR_SERVER||error==SpeechRecognizer.ERROR_SERVER_DISCONNECTED||error==12||error==13;
         // No spoken error messages: never compete with the elder's microphone.
         // Retry inside Sannidhi. Never launch a Google/system voice dialog
         // automatically, and never speak an error for an empty session.
@@ -441,9 +486,10 @@ public final class MainActivity extends Activity {
         int gen=speechGeneration;
         ui.postDelayed(()->{if(gen==speechGeneration)once.run();},3200);
     }
-    private void applyVoice(){
+    private void applyVoice(){applyVoice(data.locale());}
+    private void applyVoice(String locale){
         if(!ttsReady||tts==null)return;
-        Locale language=Locale.forLanguageTag(data.locale());
+        Locale language=Locale.forLanguageTag(locale);
         int available=tts.setLanguage(language);
         if(available>=TextToSpeech.LANG_AVAILABLE){
             Voice selected=null;
@@ -514,7 +560,7 @@ public final class MainActivity extends Activity {
         for(String value:values)if(value!=null&&!value.trim().isEmpty()&&nonempty.size()<8)nonempty.add(value);
         if(nonempty.isEmpty()){quietHome();return;}
         listeningStarted=0;recognitionAttempts=0;
-        lastHeard=nonempty.get(0);
+        lastHeard=nonempty.get(0);lastAlternatives=new ArrayList<>(nonempty);lastRecognizerError="";
         String primary=VoiceRouter.norm(lastHeard);
         if(SystemClock.elapsedRealtime()<echoGuardUntil&&!primary.isEmpty()&&(" "+recentSpoken+" ").contains(" "+primary+" ")){quietHome();return;}
         status("");heard.setText(l("విన్న మాట: ","सुना: ","Heard: ")+lastHeard);
@@ -529,6 +575,10 @@ public final class MainActivity extends Activity {
         if(command.kind==VoiceRouter.Kind.UNKNOWN&&VoiceRouter.isOpenRequest(lastHeard)){
             VoiceRouter.Command known=VoiceRouter.finalCommand(nonempty,confidence,AppAliases.knownItems(),contacts);
             if(known.kind==VoiceRouter.Kind.OPEN)command=known;
+        }
+        if(command.kind==VoiceRouter.Kind.UNKNOWN&&VoiceRouter.isOpenRequest(lastHeard)){
+            VoiceRouter.Command nearest=VoiceRouter.fuzzyInstalledApp(lastHeard,apps);
+            if(nearest.kind==VoiceRouter.Kind.OPEN)command=nearest;
         }
         if((command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS||(command.kind==VoiceRouter.Kind.CALL&&contactNumber(command.target).isEmpty()))&&VoiceRouter.isCallRequest(lastHeard)&&!hasContactsPermission()){
             requestContactPermission(nonempty,confidence);return;
@@ -743,13 +793,14 @@ public final class MainActivity extends Activity {
         input.setInputType(type);input.setPadding(dp(12),dp(12),dp(12),dp(12));input.setBackground(round(0xffE4EBDF,10));add(list,input,-2);
         return input;
     }
-    private void showFlowCommand(){
+    private void showFlowCommand(){showCommandInput(true);}
+    private void showCommandInput(boolean flow){
         cancelRecognition();stopSpeech();settings=true;
-        LinearLayout list=settingsLayout("Wispr Flow");
+        LinearLayout list=settingsLayout(flow?"Wispr Flow":"Test a command");
         add(list,text(l("ఏం చేయాలో చెప్పండి","बताइए क्या करना है","Say your command"),24,GREEN,true),-2);
-        add(list,text("With the official Wispr Flow Android app installed and set up, tap the field, use its Flow Bubble, and stop dictation. Review the finished text, then run the command.",16,GREEN,false),-2);
+        add(list,text(flow?"With the official Wispr Flow Android app installed and set up, tap the field, use its Flow Bubble, and stop dictation. Review the finished text, then run the command.":"Type an exact command to test app routing without the microphone. This helps separate speech recognition problems from app launching.",16,GREEN,false),-2);
         EditText input=field(list,l("మీ మాట","आपकी बात","Your command"),"",android.text.InputType.TYPE_CLASS_TEXT);
-        input.setHint(l("చిన్నాకి కాల్ చెయ్","चिन्ना को कॉल करो","Call Chinna"));
+        input.setHint(flow?l("చిన్నాకి కాల్ చెయ్","चिन्ना को कॉल करो","Call Chinna"):"Open GitHub");
         Button run=button(l("చెప్పిన పని చెయ్","काम करो","Run command"),GOLD);
         Runnable submit=()->{
             String words=input.getText().toString().trim();
@@ -794,26 +845,43 @@ public final class MainActivity extends Activity {
     private void showSettings(){
         if(recorder!=null){finishRecording(true);}
         cancelRecordStart();cancelRecognition();stopSpeech();releasePlayer();settings=true;
-        LinearLayout list=settingsLayout("Caregiver settings");
+        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setBackgroundColor(CREAM);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(CREAM);
+        LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);list.setPadding(dp(20),dp(18),dp(20),dp(18));scroll.addView(list);
+        shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout footer=new LinearLayout(this);footer.setOrientation(LinearLayout.VERTICAL);footer.setPadding(dp(18),dp(8),dp(18),dp(10));footer.setBackground(round(0xffE6EFE7,0));
+        shell.addView(footer,new LinearLayout.LayoutParams(-1,-2));setContentView(shell);
+        getWindow().setStatusBarColor(GREEN);
+        add(list,text("Caregiver settings",25,GREEN,true),-2);
         add(list,text("Your family, language and activity — all on this phone.",15,GREEN,false),-2);
         LinearLayout shortcuts=new LinearLayout(this);shortcuts.setOrientation(LinearLayout.HORIZONTAL);
         Button history=button("Activities",GREEN),messages=button("Messages",GREEN);
         history.setOnClickListener(v->showHistory(false));messages.setOnClickListener(v->showHistory(true));
         for(Button btn:new Button[]{history,messages}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(54),1);lp.setMargins(dp(4),0,dp(4),0);shortcuts.addView(btn,lp);}add(list,shortcuts,-2);
         section(list,"01 · Language & voice");
-        EditText elder=field(list,"Elder name",data.elder(),android.text.InputType.TYPE_CLASS_TEXT);
+        EditText elder=field(list,"Name shown on home screen",data.elder(),android.text.InputType.TYPE_CLASS_TEXT);
+        TextView namePreview=text("Home name: "+data.elder(),15,GREEN,true);add(list,namePreview,-2);
+        elder.addTextChangedListener(new android.text.TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count){namePreview.setText("Home name: "+s);}
+            @Override public void afterTextChanged(android.text.Editable e){}
+        });
         Spinner language=new Spinner(this);String[] langs={"తెలుగు  ·  Telugu","हिन्दी  ·  Hindi","English"};
         ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,langs);language.setAdapter(adapter);
         language.setSelection(data.language().equals("te")?0:data.language().equals("hi")?1:2);
         add(list,text("Choose your language",15,GREEN,true),-2);add(list,language,52);
-        language.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            @Override public void onItemSelected(AdapterView<?> parent,View item,int pos,long id){data.set("language",pos==0?"te":pos==1?"hi":"en");applyVoice();}
-            @Override public void onNothingSelected(AdapterView<?> parent){}
-        });
+        String[] listenValues={"auto","en-IN","te-IN","hi-IN","regional"};
+        String[] listenLabels={"Auto · Indian English + regional","English (India) · app names","Telugu · తెలుగు","Hindi · हिन्दी","Same as speaking language"};
+        Spinner listeningLanguage=new Spinner(this);
+        listeningLanguage.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,listenLabels));
+        int listenIndex=Arrays.asList(listenValues).indexOf(data.listeningLanguage());listeningLanguage.setSelection(Math.max(0,listenIndex));
+        add(list,text("Listening language (does not change Sannidhi's voice)",15,GREEN,true),-2);add(list,listeningLanguage,52);
+        add(list,text("If English app names are misheard, choose English (India). Auto supports bilingual switching when both models are installed; otherwise it retries with the regional model.",13,GREEN,false),-2);
         Button preview=button("Listen to a voice sample",GOLD);
         preview.setOnClickListener(v->{
-            applyVoice();if(ttsReady&&tts!=null&&tts.isLanguageAvailable(Locale.forLanguageTag(data.locale()))>=TextToSpeech.LANG_AVAILABLE){
-                String sample=l("నమస్కారం! చెప్పండి, ఏం చెయ్యాలి? నెమ్మదిగా చెప్పండి.","नमस्ते जी! बताइए, क्या करूँ? आराम से बोलिए।","Hello! Tell me what you need. Take your time.");
+            String locale=language.getSelectedItemPosition()==0?"te-IN":language.getSelectedItemPosition()==1?"hi-IN":"en-IN";
+            applyVoice(locale);if(ttsReady&&tts!=null&&tts.isLanguageAvailable(Locale.forLanguageTag(locale))>=TextToSpeech.LANG_AVAILABLE){
+                String sample=locale.equals("te-IN")?"నమస్కారం! చెప్పండి, ఏం చెయ్యాలి? నెమ్మదిగా చెప్పండి.":locale.equals("hi-IN")?"नमस्ते जी! बताइए, क्या करूँ? आराम से बोलिए।":"Hello! Tell me what you need. Take your time.";
                 tts.speak(sample,TextToSpeech.QUEUE_FLUSH,null,"preview");
             }else Toast.makeText(this,"Install a voice for the selected language in Android text-to-speech settings.",Toast.LENGTH_LONG).show();
         });add(list,preview,54);
@@ -871,7 +939,6 @@ public final class MainActivity extends Activity {
             else Toast.makeText(this,"Phone permission already granted.",Toast.LENGTH_SHORT).show();
         });add(list,phonePermission,-2);
         Switch guardian=new Switch(this);guardian.setText("Enable local suspected-scam guardian");guardian.setTextColor(GREEN);guardian.setChecked(data.flag("guardian_enabled",false));add(list,guardian,-2);
-        guardian.setOnCheckedChangeListener((view,checked)->data.setFlag("guardian_enabled",checked));
         Button notification=button("Open Android notification access",GREEN);
         notification.setOnClickListener(v->{
             try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
@@ -881,28 +948,31 @@ public final class MainActivity extends Activity {
             Button allow=button("Allow safety and medicine notifications",GREEN);
             allow.setOnClickListener(v->requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY));add(list,allow,-2);
         }
-        Button save=button("Save settings and return",GREEN);
+        Button save=button("Save all changes & return",GREEN);
         save.setOnClickListener(v->{
-            String proposed=reminder.getText().toString().trim();
-            if(!proposed.matches("([01][0-9]|2[0-3]):[0-5][0-9]")){reminder.setError("Use HH:mm, for example 21:00");return;}
-            data.set("elder",elder.getText().toString().trim().isEmpty()?"Lakshmi":elder.getText().toString().trim());
-            data.set("language",language.getSelectedItemPosition()==0?"te":language.getSelectedItemPosition()==1?"hi":"en");
+            String name=elder.getText().toString().trim(),proposed=reminder.getText().toString().trim();
+            if(name.isEmpty()){elder.setError("Enter the name you want to display");elder.requestFocus();Toast.makeText(this,"Enter the home display name.",Toast.LENGTH_LONG).show();return;}
+            if(!proposed.matches("([01][0-9]|2[0-3]):[0-5][0-9]")){reminder.setError("Use HH:mm, for example 21:00");reminder.requestFocus();Toast.makeText(this,"Enter the reminder as HH:mm, e.g. 21:00.",Toast.LENGTH_LONG).show();return;}
+            Map<String,String> values=new LinkedHashMap<>();Map<String,Boolean> flags=new LinkedHashMap<>();
+            values.put("elder",name);values.put("language",language.getSelectedItemPosition()==0?"te":language.getSelectedItemPosition()==1?"hi":"en");
+            values.put("listen_language",listenValues[listeningLanguage.getSelectedItemPosition()]);values.put("reminder_time",proposed);
             ArrayList<String> savedIds=new ArrayList<>();
             for(int i=0;i<ids.size();i++){
-                String name=names.get(i).getText().toString().trim();
-                if(name.isEmpty())continue;String id=ids.get(i);
-                data.set("name_"+id,name);
-                data.set("phone_"+id,numbers.get(i).getText().toString());
-                data.set("alias_"+id,aliases.get(i).getText().toString().trim());savedIds.add(id);
+                String member=names.get(i).getText().toString().trim();
+                if(member.isEmpty())continue;String id=ids.get(i);
+                values.put("name_"+id,member);values.put("phone_"+id,numbers.get(i).getText().toString());
+                values.put("alias_"+id,aliases.get(i).getText().toString().trim());savedIds.add(id);
             }
-            data.saveContacts(savedIds);
-            data.setFlag("flow_input",flowInput.isChecked());data.setFlag("interrupt_voice",interruptVoice.isChecked());
-            data.setFlag("offline",offline.isChecked());data.setFlag("system_voice",false);data.set("reminder_time",proposed);
-            data.setFlag("guardian_enabled",guardian.isChecked());
+            flags.put("flow_input",flowInput.isChecked());flags.put("interrupt_voice",interruptVoice.isChecked());flags.put("offline",offline.isChecked());flags.put("system_voice",false);flags.put("guardian_enabled",guardian.isChecked());
+            if(!data.saveSettings(values,flags,savedIds)){Toast.makeText(this,"Could not save settings. Please try again.",Toast.LENGTH_LONG).show();return;}
+            ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(elder.getWindowToken(),0);
+            Toast.makeText(this,"Saved · "+data.elder(),Toast.LENGTH_SHORT).show();
             applyVoice();buildLauncher();home(true);
-        });add(list,save,-2);
+        });
         section(list,"04 · Tools & recordings");
-        add(list,text("Last heard: "+(lastHeard.isEmpty()?"—":lastHeard)+"\nLast dose: "+data.get("last_dose","—")+"\nNext reminder: "+data.get("next_reminder","—"),15,GREEN,false),-2);
+        add(list,text("Last heard: "+(lastHeard.isEmpty()?"—":lastHeard)+"\nRecognition language: "+(lastRecognitionLocale.isEmpty()?"—":lastRecognitionLocale)+"\nAlternatives: "+(lastAlternatives.isEmpty()?"—":String.join(" | ",lastAlternatives))+"\nEngine status: "+(lastRecognizerError.isEmpty()?"—":lastRecognizerError)+"\nLast dose: "+data.get("last_dose","—")+"\nNext reminder: "+data.get("next_reminder","—"),15,GREEN,false),-2);
+        Button typed=button("Test command without microphone",GREEN);
+        typed.setOnClickListener(v->showCommandInput(false));add(list,typed,54);
         Button system=button("Optional: test phone voice input",GREEN);
         system.setOnClickListener(v->{
             buildLauncher();home(true);page="listen";
@@ -916,7 +986,9 @@ public final class MainActivity extends Activity {
         home.setOnClickListener(v->{try{startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));}catch(Exception ignored){}});add(list,home,-2);
         add(list,text("Installed apps: "+apps.size()+"\n"+(apps.isEmpty()?"No launchable apps found.":appNames()),14,GREEN,false),-2);
         Button back=button("Return without saving edits",GREEN);
-        back.setOnClickListener(v->{buildLauncher();home(false);});add(list,back,-2);
+        back.setOnClickListener(v->{applyVoice();buildLauncher();home(false);});add(list,back,-2);
+        add(list,text("Use Save all changes below to apply your settings.",14,GREEN,false),-2);
+        add(footer,save,60);
     }
     private String appNames(){
         StringBuilder s=new StringBuilder();
@@ -989,7 +1061,7 @@ public final class MainActivity extends Activity {
         super.onStop();if(recorder!=null)finishRecording(true);
     }
     @Override protected void onDestroy(){
-        foreground=false;contactsWorker.shutdownNow();phoneDirectory.clear();cancelRecordStart();cancelRecognition();stopSpeech();releasePlayer();if(recorder!=null)finishRecording(true);
+        foreground=false;closeSupportProbe();contactsWorker.shutdownNow();phoneDirectory.clear();cancelRecordStart();cancelRecognition();stopSpeech();releasePlayer();if(recorder!=null)finishRecording(true);
         if(tts!=null)tts.shutdown();ui.removeCallbacksAndMessages(null);super.onDestroy();
     }
     @Override public void onBackPressed(){

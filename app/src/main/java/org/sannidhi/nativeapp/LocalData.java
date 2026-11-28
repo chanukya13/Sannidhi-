@@ -14,6 +14,14 @@ final class LocalData {
     void set(String key,String value){p.edit().putString(key,value).apply();}
     boolean flag(String key,boolean fallback){return p.getBoolean(key,fallback);}
     void setFlag(String key,boolean value){p.edit().putBoolean(key,value).apply();}
+    boolean saveSettings(Map<String,String> values,Map<String,Boolean> flags,List<String> ids){
+        SharedPreferences.Editor edit=p.edit();
+        for(Map.Entry<String,String> e:values.entrySet())edit.putString(e.getKey(),e.getValue());
+        for(Map.Entry<String,Boolean> e:flags.entrySet())edit.putBoolean(e.getKey(),e.getValue());
+        edit.putString("family_ids",String.join(",",ids));
+        return edit.commit();
+    }
+    String listeningLanguage(){return get("listen_language","auto");}
     String language(){return get("language","te");}
     String locale(){return language().equals("hi")?"hi-IN":language().equals("en")?"en-IN":"te-IN";}
     String elder(){return get("elder","Lakshmi");}

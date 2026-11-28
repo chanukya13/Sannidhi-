@@ -27,6 +27,11 @@ public final class AppAliases {
         add("com.google.android.apps.nbu.paisa.user","Google Pay","గూగుల్ పే","गूगल पे","gpay","g pay","జీపే","जीपे");
         add("net.one97.paytm","Paytm","పేటీఎం","पेटीएम","pay tm");
         add("com.openai.chatgpt","ChatGPT","చాట్ జీపీటీ","चैट जीपीटी","chat gpt","chatgpt","chat g p t","chat gpt app","chat gpt ai","chat gbt","chat g p tea","chat gptt","చాట్ జిపిటి","చాట్ జీ పీ టీ","చాట్ జి పి టి","చాట్ జిపిటి","చాట్‌జీపీటీ","చాట్ జి పి టీ","చాట్ జిపిటీ","चैट जी पी टी","चैट जीपीट","चैट जिपिटी","चैट जी पी टी ऐप");
+        add("com.github.android","GitHub","గిట్‌హబ్","गिटहब","git hub","git-hub","github app","get hub","gethub","git hab","githab","git hup","గిట్ హబ్","గిట్హబ్","గిట్ హబు","గిట్ హాబ్","గెట్ హబ్","గిట్ హప్","गिट हब","गिट हब ऐप","गिटहब ऐप","गेट हब","गिट हब खोलो");
+        add("com.linkedin.android","LinkedIn","లింక్డ్‌ఇన్","लिंक्डइन","linked in","లింక్డిన్","लिंक्ड इन");
+        add("com.microsoft.teams","Teams","టీమ్స్","टीम्स","microsoft teams");
+        add("com.microsoft.emmx","Microsoft Edge","ఎడ్జ్","एज","edge");
+        add("com.google.android.apps.docs","Google Drive","గూగుల్ డ్రైవ్","गूगल ड्राइव","drive");
         add("com.google.android.apps.messaging","Messages","మెసేజ్‌లు","मैसेज","sms","మెసేజెస్","संदेश");
         add("com.google.android.dialer","Phone","ఫోన్","फ़ोन","dialer","డయలర్","डायलर");
         add("com.google.android.contacts","Contacts","కాంటాక్ట్స్","कॉन्टैक्ट्स","contacts");
@@ -41,7 +46,8 @@ public final class AppAliases {
     }
     static ArrayList<String> publicBiasWords(){
         ArrayList<String> words=new ArrayList<>();
-        for(String[] names:NAMES.values())words.add(names[0]);
+        for(String[] names:NAMES.values()){for(int i=0;i<Math.min(names.length,3);i++)words.add(names[i]);}
+        words.addAll(Arrays.asList("Git Hub","GitHub","Chat GPT","Open GitHub","Open ChatGPT","Get Hub"));
         return words;
     }
     static String[] aliases(String pack,String label){

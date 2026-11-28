@@ -103,6 +103,42 @@ public final class VoiceRouter {
     static boolean isOpenRequest(String text){
         return has(norm(text),"open","launch","ఓపెన్","ఓపెను","తెరువు","తెరవండి","తెరచు","తెరిచి పెట్టు","ఖోలో","खोलो","खोल दो","खोल","ओपन","kholo","khol do");
     }
+    /** Only for explicit app-open commands with no exact result. Never used
+     * for calls, recordings, payments, or other actions. A unique near-match
+     * may resolve a minor recognizer spelling error in an installed app. */
+    static Command fuzzyInstalledApp(String text,List<Item> apps){
+        String s=norm(text);
+        if(!isOpenRequest(s)||has(s,"no","not","never","don't","dont","cancel","వద్దు","చేయకు","मत","नहीं","and","or","మరియు","और"))return new Command(Kind.UNKNOWN);
+        String target=" "+s+" ";
+        for(String w:new String[]{"open","launch","to","please","the","app","application","ఓపెన్","ఓపెను","తెరువు","తెరవండి","తెరచు","తెరిచి పెట్టు","చెయ్","చేయి","చెయ్యి","చేయండి","खोलो","खोल दो","खोल","ओपन","करो","kholo","khol do","chey","cheyyi","karo"}){
+            target=target.replace(" "+norm(w)+" "," ");
+        }
+        String needle=compact(target);
+        if(needle.length()<5||needle.length()>32)return new Command(Kind.UNKNOWN);
+        int best=99;String winner="";boolean tie=false;
+        int allowed=needle.length()>=9?2:1;
+        for(Item item:apps){
+            int local=99;
+            for(String alias:item.aliases){
+                String n=compact(norm(alias));
+                if(n.length()<5||Math.abs(n.length()-needle.length())>allowed)continue;
+                local=Math.min(local,distance(needle,n));
+            }
+            if(local<best){best=local;winner=item.id;tie=false;}
+            else if(local==best&&!item.id.equals(winner))tie=true;
+        }
+        return best<=allowed&&!tie?new Command(Kind.OPEN,winner):new Command(tie&&best<=allowed?Kind.AMBIGUOUS:Kind.UNKNOWN);
+    }
+    private static String compact(String text){return text.replaceAll("[^\\p{L}\\p{M}\\p{N}]","");}
+    private static int distance(String a,String b){
+        int[] prev=new int[b.length()+1];for(int j=0;j<prev.length;j++)prev[j]=j;
+        for(int i=1;i<=a.length();i++){
+            int[] next=new int[b.length()+1];next[0]=i;
+            for(int j=1;j<=b.length();j++)next[j]=Math.min(Math.min(next[j-1]+1,prev[j]+1),prev[j-1]+(a.charAt(i-1)==b.charAt(j-1)?0:1));
+            prev=next;
+        }
+        return prev[b.length()];
+    }
     public static Command parse(String text,List<Item> apps,List<Item> contacts){
         String s=norm(text);
         if(eq(s,"start","స్టార్ట్","మొదలు","शुरू","स्टार्ट","shuru"))return new Command(Kind.START);
