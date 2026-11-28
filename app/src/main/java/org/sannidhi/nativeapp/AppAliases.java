@@ -26,13 +26,24 @@ public final class AppAliases {
         add("com.phonepe.app","PhonePe","ఫోన్‌పే","फोनपे","phone pe","ఫోన్ పే","फ़ोन पे");
         add("com.google.android.apps.nbu.paisa.user","Google Pay","గూగుల్ పే","गूगल पे","gpay","g pay","జీపే","जीपे");
         add("net.one97.paytm","Paytm","పేటీఎం","पेटीएम","pay tm");
-        add("com.openai.chatgpt","ChatGPT","చాట్ జీపీటీ","चैट जीपीटी","chat gpt","chatgpt");
+        add("com.openai.chatgpt","ChatGPT","చాట్ జీపీటీ","चैट जीपीटी","chat gpt","chatgpt","chat g p t","chat gpt app","chat gpt ai","chat gbt","chat g p tea","chat gptt","చాట్ జిపిటి","చాట్ జీ పీ టీ","చాట్ జి పి టి","చాట్ జిపిటి","చాట్‌జీపీటీ","చాట్ జి పి టీ","చాట్ జిపిటీ","चैट जी पी टी","चैट जीपीट","चैट जिपिटी","चैट जी पी टी ऐप");
         add("com.google.android.apps.messaging","Messages","మెసేజ్‌లు","मैसेज","sms","మెసేజెస్","संदेश");
         add("com.google.android.dialer","Phone","ఫోన్","फ़ोन","dialer","డయలర్","डायलर");
         add("com.google.android.contacts","Contacts","కాంటాక్ట్స్","कॉन्टैक्ट्स","contacts");
         add("com.android.settings","Settings","సెట్టింగ్స్","सेटिंग्स","settings");
     }
     private static void add(String pack,String... labels){NAMES.put(pack.toLowerCase(Locale.ROOT),labels);}
+    static Set<String> knownPackages(){return Collections.unmodifiableSet(NAMES.keySet());}
+    static List<VoiceRouter.Item> knownItems(){
+        List<VoiceRouter.Item> items=new ArrayList<>();
+        for(Map.Entry<String,String[]> e:NAMES.entrySet())items.add(new VoiceRouter.Item(e.getKey(),e.getValue()[0],e.getValue()));
+        return items;
+    }
+    static ArrayList<String> publicBiasWords(){
+        ArrayList<String> words=new ArrayList<>();
+        for(String[] names:NAMES.values())words.add(names[0]);
+        return words;
+    }
     static String[] aliases(String pack,String label){
         String[] named=NAMES.get(pack.toLowerCase(Locale.ROOT));if(named!=null)return named.clone();
         String n=label.toLowerCase(Locale.ROOT);

@@ -23,9 +23,17 @@ import java.util.*;
 
 public final class MainActivity extends Activity {
     private static final int GREEN=0xff14392E, CREAM=0xffFFF7E4, GOLD=0xffFFD990, MUTED=0xffC4DCD0, RED=0xff912F32;
-    private static final int MIC=11,CALL=12,NOTIFY=13,SYSTEM_VOICE=14,RECORD_MIC=15;
+    private static final int MIC=11,CALL=12,NOTIFY=13,SYSTEM_VOICE=14,RECORD_MIC=15,CONTACTS_PERMISSION=16;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private LocalData data;
+    private final PhoneDirectory phoneDirectory=new PhoneDirectory();
+    private final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private boolean requestingContacts=false,contactRetry=false,clarifyingCall=false,contactsLoaded=false;
+    private int clarificationAttempts=0;
+    private List<String> pendingContactWords=Collections.emptyList();
+    private float[] pendingContactConfidence;
+    private long contactsRequestAt;
+    private final Map<String,ComponentName> appComponents=new LinkedHashMap<>();
     private LinearLayout root;
     private TextView clock,battery,headline,detail,cue,heard,diagnostic,brand;
     private Button orb;
@@ -110,10 +118,15 @@ public final class MainActivity extends Activity {
         settings=false;root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackgroundColor(GREEN);root.setPadding(dp(22),dp(18),dp(22),dp(12));
         setContentView(root);
-        brand=text("✳  Sannidhi",26,GOLD,true);
-        brand.setContentDescription("Hold for caregiver settings");
+        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
+        View spacer=new View(this);top.addView(spacer,new LinearLayout.LayoutParams(dp(58),dp(54)));
+        brand=text("✳  Sannidhi",24,GOLD,true);
+        brand.setContentDescription("Sannidhi");
         brand.setOnLongClickListener(v->{showSettings();return true;});
-        add(root,brand,-2);
+        top.addView(brand,new LinearLayout.LayoutParams(0,dp(54),1));
+        Button settingsButton=button("⚙",GOLD);settingsButton.setTextSize(25);settingsButton.setContentDescription(l("సెట్టింగ్స్","सेटिंग्स","Settings"));
+        settingsButton.setOnClickListener(v->showSettings());
+        top.addView(settingsButton,new LinearLayout.LayoutParams(dp(58),dp(54)));add(root,top,-2);
         add(root,text(l("సన్నిధి","सन्निधि","A voice that feels like home"),15,MUTED,false),-2);
         clock=text("--:--",53,CREAM,true);add(root,clock,-2);
         battery=text("",17,MUTED,false);add(root,battery,-2);
@@ -128,7 +141,7 @@ public final class MainActivity extends Activity {
         orb.setOnClickListener(v->onOrb());
         heard=text("",15,MUTED,false);heard.setMaxLines(3);add(root,heard,-2);
         diagnostic=text("",13,MUTED,false);diagnostic.setMaxLines(3);add(root,diagnostic,-2);
-        TextView hint=text(l("సెట్టింగ్స్ కోసం సన్నిధిని నొక్కి పట్టుకోండి","सेटिंग के लिए सन्निधि को दबाकर रखें","Hold Sannidhi for caregiver settings")+"  ·  v1.4",12,MUTED,false);
+        TextView hint=text(l("పై కుడివైపు సెట్టింగ్స్","ऊपर दाईं ओर सेटिंग्स","Settings at the top right")+"  ·  v1.5",12,MUTED,false);
         add(root,hint,-2);
     }
     private void screen(String title,String body,String instructions){
@@ -147,7 +160,7 @@ public final class MainActivity extends Activity {
     }
     private void status(String value){lastStatus=value;if(diagnostic!=null&&!settings)diagnostic.setText(value);}
     private void home(boolean clearTranscript){
-        cancelRecognition();stopSpeech();page="home";recognitionAttempts=0;listeningStarted=0;
+        cancelRecognition();stopSpeech();page="home";recognitionAttempts=0;listeningStarted=0;contactRetry=false;clarifyingCall=false;clarificationAttempts=0;
         if(clearTranscript){lastHeard="";lastStatus="";}
         if(settings)return;
         String name=data.elder();
@@ -160,7 +173,7 @@ public final class MainActivity extends Activity {
         if(settings)return;
         if(recorder!=null){finishRecording(true);return;}
         if(recordingStarting){cancelRecordStart();home(false);return;}
-        if(externalVoice||requestingCall||voiceResultPending)return;
+        if(externalVoice||requestingCall||requestingContacts||voiceResultPending)return;
         if(speaking){interruptSpeech();return;}
         if(page.equals("action"))home(false);
         if(data.flag("flow_input",false)){showFlowCommand();return;}
@@ -171,19 +184,90 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshApps(){
-        apps=new ArrayList<>();
+        Map<String,VoiceRouter.Item> discovered=new LinkedHashMap<>();appComponents.clear();
+        PackageManager pm=getPackageManager();
         try{
             Intent query=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-            Map<String,ResolveInfo> seen=new LinkedHashMap<>();
-            for(ResolveInfo i:getPackageManager().queryIntentActivities(query,0)){
-                if(i.activityInfo!=null&&i.activityInfo.exported&&!i.activityInfo.packageName.equals(getPackageName()))seen.putIfAbsent(i.activityInfo.packageName,i);
-            }
-            for(Map.Entry<String,ResolveInfo> e:seen.entrySet()){
-                String pack=e.getKey();String label=String.valueOf(e.getValue().loadLabel(getPackageManager()));
-                String[] aliases=AppAliases.aliases(pack,label);
-                apps.add(new VoiceRouter.Item(pack,label,aliases));
+            for(ResolveInfo i:pm.queryIntentActivities(query,0)){
+                if(i.activityInfo==null||i.activityInfo.packageName.equals(getPackageName()))continue;
+                String pack=i.activityInfo.packageName,label=String.valueOf(i.loadLabel(pm));
+                if(i.activityInfo.exported){appComponents.putIfAbsent(pack,new ComponentName(pack,i.activityInfo.name));discovered.putIfAbsent(pack,new VoiceRouter.Item(pack,label,AppAliases.aliases(pack,label)));}
             }
         }catch(Exception ignored){}
+        try{
+            LauncherApps launcher=getSystemService(LauncherApps.class);
+            if(launcher!=null)for(LauncherActivityInfo i:launcher.getActivityList(null,android.os.Process.myUserHandle())){
+                String pack=i.getComponentName().getPackageName();if(pack.equals(getPackageName()))continue;
+                String label=String.valueOf(i.getLabel());
+                appComponents.putIfAbsent(pack,i.getComponentName());discovered.putIfAbsent(pack,new VoiceRouter.Item(pack,label,AppAliases.aliases(pack,label)));
+            }
+        }catch(Exception ignored){}
+        // Query known packages explicitly when Android's launcher list is incomplete.
+        for(String pack:AppAliases.knownPackages()){
+            try{
+                Intent launch=pm.getLaunchIntentForPackage(pack);
+                if(launch==null)continue;
+                String label=String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pack,0)));
+                discovered.putIfAbsent(pack,new VoiceRouter.Item(pack,label,AppAliases.aliases(pack,label)));
+                if(launch.getComponent()!=null)appComponents.putIfAbsent(pack,launch.getComponent());
+            }catch(Exception ignored){}
+        }
+        apps=new ArrayList<>(discovered.values());
+    }
+    private boolean hasContactsPermission(){return checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED;}
+    private void refreshContacts(Runnable after){
+        if(!hasContactsPermission()){phoneDirectory.clear();contactsLoaded=false;if(after!=null)after.run();return;}
+        if(contactsWorker.isShutdown())return;
+        contactsWorker.submit(()->{phoneDirectory.load(getApplicationContext());ui.post(()->{if(!isDestroyed()){contactsLoaded=true;if(after!=null)after.run();}});});
+    }
+    private String contactNumber(String id){
+        if(id.startsWith("device_")){PhoneDirectory.Person p=hasContactsPermission()?phoneDirectory.get(id):null;return p==null?"":p.number;}
+        return data.phone(id);
+    }
+    private String contactName(String id){
+        if(id.startsWith("device_")){PhoneDirectory.Person p=hasContactsPermission()?phoneDirectory.get(id):null;return p==null?"":p.name;}
+        return data.display(id);
+    }
+    private List<VoiceRouter.Item> contactItems(){
+        List<VoiceRouter.Item> family=data.contacts(),device=hasContactsPermission()?phoneDirectory.items():Collections.emptyList();
+        Map<String,VoiceRouter.Item> merged=new LinkedHashMap<>();
+        for(VoiceRouter.Item item:device)merged.put(item.id,item);
+        for(VoiceRouter.Item f:family){
+            String number=data.phone(f.id);List<VoiceRouter.Item> matches=new ArrayList<>();
+            for(VoiceRouter.Item d:device){
+                if(!number.isEmpty()){
+                    if(PhoneDirectory.numberKey(number).equals(PhoneDirectory.numberKey(contactNumber(d.id))))matches.add(d);
+                }else{
+                    boolean same= f.aliases.stream().filter(x->!x.trim().isEmpty()).anyMatch(x->d.aliases.stream().anyMatch(y->VoiceRouter.norm(x).equals(VoiceRouter.norm(y))));
+                    if(same)matches.add(d);
+                }
+            }
+            if(matches.size()==1){
+                VoiceRouter.Item match=matches.get(0);VoiceRouter.Item previous=merged.remove(match.id);
+                if(previous==null)previous=match;
+                String id=number.isEmpty()?match.id:f.id;
+                List<String> aliases=new ArrayList<>(previous.aliases);aliases.addAll(f.aliases);
+                merged.put(id,new VoiceRouter.Item(id,f.label,aliases.toArray(new String[0])));
+            }else if(!number.isEmpty()||matches.isEmpty())merged.put(f.id,f);
+            // If a nickname maps to several different numbers, leave the
+            // existing candidate names ambiguous; do not invent a number.
+        }
+        Map<String,VoiceRouter.Item> unique=new LinkedHashMap<>();
+        for(VoiceRouter.Item item:merged.values()){
+            String key=PhoneDirectory.numberKey(contactNumber(item.id));if(key.isEmpty())key=item.id;
+            VoiceRouter.Item existing=unique.get(key);
+            if(existing==null)unique.put(key,item);
+            else{
+                List<String> aliases=new ArrayList<>(existing.aliases);aliases.addAll(item.aliases);
+                unique.put(key,new VoiceRouter.Item(existing.id,existing.label,aliases.toArray(new String[0])));
+            }
+        }
+        return new ArrayList<>(unique.values());
+    }
+    private void requestContactPermission(List<String> words,float[] scores){
+        pendingContactWords=new ArrayList<>(words);pendingContactConfidence=scores;
+        contactsRequestAt=SystemClock.elapsedRealtime();requestingContacts=true;page="contact_permission";
+        requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},CONTACTS_PERMISSION);
     }
     private VoiceRouter.Item appFor(String id){for(VoiceRouter.Item i:apps)if(i.id.equals(id))return i;return null;}
     private String appLabel(VoiceRouter.Item app){
@@ -200,7 +284,14 @@ public final class MainActivity extends Activity {
         Intent input=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         input.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         input.putExtra(RecognizerIntent.EXTRA_LANGUAGE,data.locale());
-        input.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
+        input.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,8);
+        if(Build.VERSION.SDK_INT>=33){
+            ArrayList<String> bias=AppAliases.publicBiasWords();
+            if(data.flag("offline",false)){
+                for(VoiceRouter.Item item:contactItems()){if(bias.size()>=100)break;bias.add(item.label);}
+            }
+            input.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,bias);
+        }
         input.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
         // These are advisory to the installed speech engine. Give natural
         // pauses more room where supported; do not execute partial guesses.
@@ -272,7 +363,7 @@ public final class MainActivity extends Activity {
                 @Override public void onEvent(int type,Bundle params){}
             });
             listening=true;
-            if(page.equals("listen"))screen(l("చెప్పండి","जी, बताइए","I'm listening"),l("ఏం చేయమంటారు?","क्या कर दूँ?","What would you like me to do?"),l("మెల్లగా చెప్పండి","आराम से बोलिए","Take your time"));
+            if(page.equals("listen")||page.equals("clarify"))screen(l("చెప్పండి","जी, बताइए","I'm listening"),l("ఏం చేయమంటారు?","क्या कर दूँ?","What would you like me to do?"),l("మెల్లగా చెప్పండి","आराम से बोलिए","Take your time"));
             orb.setText("●");status(l("ఒక్క క్షణం…","एक पल…","Getting ready…"));
             silenceTimer=()->{if(generation==recognitionGeneration&&listening){cancelRecognition();recognitionError(SpeechRecognizer.ERROR_CLIENT,false);}};
             ui.postDelayed(silenceTimer,15000);
@@ -306,7 +397,7 @@ public final class MainActivity extends Activity {
         }
         if(silence){
             if(!heardSpeech){quietHome();return;}
-            home(false);status(l("మళ్లీ మైక్ తాకి చెప్పండి.","फिर माइक छूकर बोलिए।","Tap the microphone to try again."));return;
+            retry(l("ఇంకోసారి చెప్పండి.","एक बार फिर बोलिए।","Say it once more."));return;
         }
         String reason;
         if(error==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)reason=l("మైక్ పర్మిషన్ ఇవ్వాలి.","माइक की अनुमति चाहिए।","Microphone permission is required.");
@@ -320,9 +411,14 @@ public final class MainActivity extends Activity {
         // A completed, unrecognised command is different from silence. Show
         // a short, quiet instruction and wait for the next deliberate tap.
         cancelRecognition();listeningStarted=0;recognitionAttempts=0;
-        home(false);
+        boolean listenAgain=clarificationAttempts==0;
+        home(false);clarificationAttempts=1;
         status(prompt);
-        speak(prompt,null,true);
+        if(listenAgain){
+            page="listen";
+            screen(prompt,"","");
+            speak(prompt,()->{if(foreground&&!settings&&page.equals("listen"))startRecognition();},true);
+        }else speak(prompt,null,true);
     }
     private void greetIfIdle(){
         if(greeted||!ttsReady||!foreground||settings||!page.equals("home")||listening||speaking||recorder!=null)return;
@@ -415,7 +511,7 @@ public final class MainActivity extends Activity {
     private void handleResults(List<String> values,float[] confidence){
         if(!foreground||settings||recorder!=null)return;
         ArrayList<String> nonempty=new ArrayList<>();
-        for(String value:values)if(value!=null&&!value.trim().isEmpty()&&nonempty.size()<5)nonempty.add(value);
+        for(String value:values)if(value!=null&&!value.trim().isEmpty()&&nonempty.size()<8)nonempty.add(value);
         if(nonempty.isEmpty()){quietHome();return;}
         listeningStarted=0;recognitionAttempts=0;
         lastHeard=nonempty.get(0);
@@ -423,12 +519,30 @@ public final class MainActivity extends Activity {
         if(SystemClock.elapsedRealtime()<echoGuardUntil&&!primary.isEmpty()&&(" "+recentSpoken+" ").contains(" "+primary+" ")){quietHome();return;}
         status("");heard.setText(l("విన్న మాట: ","सुना: ","Heard: ")+lastHeard);
         if(VoiceRouter.isReplay(lastHeard)&&!lastPrompt.isEmpty()){speak(lastPrompt,null,false);return;}
-        VoiceRouter.Command command=VoiceRouter.finalCommand(nonempty,confidence,apps,data.contacts());
+        if(hasContactsPermission()&&!contactsLoaded&&VoiceRouter.isCallRequest(lastHeard)){
+            page="contact_loading";status(l("ఒక్క క్షణం…","एक पल…","Checking contacts…"));
+            refreshContacts(()->{if(foreground&&!settings&&page.equals("contact_loading"))handleResults(nonempty,confidence);});return;
+        }
+        List<VoiceRouter.Item> contacts=contactItems();
+        VoiceRouter.Command command=clarifyingCall?VoiceRouter.contactByName(nonempty,confidence,contacts):VoiceRouter.finalCommand(nonempty,confidence,apps,contacts);
+        if(clarifyingCall)clarifyingCall=false;
+        if(command.kind==VoiceRouter.Kind.UNKNOWN&&VoiceRouter.isOpenRequest(lastHeard)){
+            VoiceRouter.Command known=VoiceRouter.finalCommand(nonempty,confidence,AppAliases.knownItems(),contacts);
+            if(known.kind==VoiceRouter.Kind.OPEN)command=known;
+        }
+        if((command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS||(command.kind==VoiceRouter.Kind.CALL&&contactNumber(command.target).isEmpty()))&&VoiceRouter.isCallRequest(lastHeard)&&!hasContactsPermission()){
+            requestContactPermission(nonempty,confidence);return;
+        }
+        if((command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS)&&VoiceRouter.isCallRequest(lastHeard)&&!contactRetry){
+            contactRetry=true;clarifyingCall=true;clarificationAttempts=1;page="clarify";
+            String prompt=l("ఎవరికి కాల్ చెయ్యాలి? పేరు చెప్పండి.","किसको कॉल करना है? नाम बताइए।","Who should I call? Say the name.");
+            screen(prompt,"","");speak(prompt,()->{if(foreground&&!settings){page="clarify";startRecognition();}},true);return;
+        }
         if(command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS){
-            if(command.kind==VoiceRouter.Kind.UNKNOWN&&VoiceRouter.isOpenRequest(lastHeard)){feedback(l("ఆ యాప్ ఈ ఫోన్లో కనిపించట్లేదు. పేరు ఇంకోసారి చెప్పండి.","वह ऐप इस फ़ोन में नहीं मिला। नाम फिर बताइए।","I could not find that app. Say its name again."));return;}
+            if(command.kind==VoiceRouter.Kind.UNKNOWN&&VoiceRouter.isOpenRequest(lastHeard)){retry(l("ఆ యాప్ పేరు ఇంకోసారి చెప్పండి.","ऐप का नाम फिर बताइए।","Say the app name once more."));return;}
             retry(command.kind==VoiceRouter.Kind.AMBIGUOUS?
                 l("ఒక్కరి పేరు చెప్పండి.","एक नाम बोलिए।","Say one name."):
-                l("మైక్ నొక్కి మళ్లీ చెప్పండి.","माइक दबाकर फिर बोलिए।","Tap the mic to try again."));
+                l("ఇంకోసారి చెప్పండి.","एक बार फिर बोलिए।","Say it once more."));
             return;
         }
         switch(command.kind){
@@ -452,25 +566,27 @@ public final class MainActivity extends Activity {
         }
     }
     private void openInstalled(String pack){
-        refreshApps();VoiceRouter.Item app=appFor(pack);
-        if(app==null){feedback(l("ఆ యాప్ ఈ ఫోన్లో లేదు.","वह ऐप इस फ़ोन में नहीं है।","That app is not installed."));return;}
-        Intent intent=getPackageManager().getLaunchIntentForPackage(pack);
-        if(intent==null){
-            Intent query=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pack);
-            List<ResolveInfo> choices=getPackageManager().queryIntentActivities(query,0);
-            if(!choices.isEmpty()&&choices.get(0).activityInfo!=null)
-                intent=query.setClassName(pack,choices.get(0).activityInfo.name);
+        refreshApps();VoiceRouter.Item app=appFor(pack);PackageManager pm=getPackageManager();
+        Intent intent=pm.getLaunchIntentForPackage(pack);
+        if(intent==null&&appComponents.containsKey(pack))intent=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(appComponents.get(pack));
+        IntentSender sender=null;
+        if(intent==null&&Build.VERSION.SDK_INT>=33&&AppAliases.knownPackages().contains(pack)){
+            try{sender=pm.getLaunchIntentSenderForPackage(pack);}catch(Exception ignored){}
         }
-        if(intent==null){feedback(l("ఆ యాప్ తెరవడం కుదరలేదు.","वह ऐप नहीं खुल पाया।","That app could not be opened."));return;}
-        String name=appLabel(app);final Intent launch=intent;
+        if(intent==null&&sender==null){feedback(l("ఆ యాప్ ఈ ఫోన్లో కనిపించట్లేదు.","वह ऐप इस फ़ोन में नहीं मिला।","That app could not be found on your phone."));return;}
+        String name=app==null?AppAliases.regionalLabel(pack,"App",data.language()):appLabel(app);
+        final Intent launch=intent;final IntentSender hiddenLaunch=sender;
         String words=l(name+" ఓపెన్ చేస్తున్నా.",name+" खोल रही हूँ।","Opening "+name+".");
         announceAction(words,()->{
             home(false);
-            try{startActivity(launch);data.log("apps","opened",name);}catch(Exception e){data.log("apps","failed",name);feedback(l("యాప్ తెరవలేదు.","ऐप नहीं खुला।","Android could not open "+name));}
+            try{
+                if(launch!=null)startActivity(launch);else startIntentSender(hiddenLaunch,null,0,0,0);
+                data.log("apps","opened",name);
+            }catch(Exception e){data.log("apps","failed",name);feedback(l("యాప్ తెరవలేదు.","ऐप नहीं खुला।","Android could not open "+name));}
         });
     }
     private void callContact(String id){
-        String number=data.phone(id);if(number.isEmpty()){
+        String number=contactNumber(id);if(number.isEmpty()){
             feedback(l("ఈ నంబర్ సెట్టింగ్స్‌లో పెట్టాలి.","पहले सेटिंग में नंबर जोड़िए।","Add this person’s phone number in Settings."));return;
         }
         if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){
@@ -478,17 +594,17 @@ public final class MainActivity extends Activity {
             // Do not ask the elder to repeat the already-clear voice command.
             callPermissionTarget=id;callRequestedAt=SystemClock.elapsedRealtime();requestingCall=true;
             cancelRecognition();stopSpeech();page="result";
-            screen(l(data.display(id)+"కి కాల్","कॉल: "+data.display(id),"Calling "+data.display(id)),
+            screen(l(contactName(id)+"కి కాల్","कॉल: "+contactName(id),"Calling "+contactName(id)),
                 l("ఫోన్ పర్మిషన్ ఇవ్వండి.","फ़ोन की अनुमति दें।","Allow Phone permission to place the call."),"");
             requestPermissions(new String[]{Manifest.permission.CALL_PHONE},CALL);return;
         }
         placeCall(id);
     }
     private void placeCall(String id){
-        String number=data.phone(id);
+        String number=contactNumber(id);
         if(!foreground||settings||number.isEmpty()||checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){home(false);return;}
         Intent intent=new Intent(Intent.ACTION_CALL,Uri.fromParts("tel",number,null));
-        String name=data.display(id);
+        String name=contactName(id);
         announceAction(l(name+"కి కాల్ చేస్తున్నా.",name+" को कॉल लगा रही हूँ।","Calling "+name+"."),()->{
             home(false);
             try{startActivity(intent);data.log("calls","requested",name);}catch(Exception e){data.log("calls","failed",name);feedback(l("కాల్ కుదరలేదు.","कॉल नहीं लग पाई।","Android could not place the call."));}
@@ -515,14 +631,14 @@ public final class MainActivity extends Activity {
         data.set("next_reminder",new SimpleDateFormat("dd MMM, h:mm a",Locale.US).format(time.getTime()));data.log("medicine","reminder scheduled",data.get("next_reminder",""));
     }
     private void composeFamily(String id,String message){
-        String phone=data.phone(id);
+        String phone=contactNumber(id);
         if(phone.isEmpty()||!phone.startsWith("+")){status(l("సెట్టింగ్స్‌లో దేశం కోడ్‌తో నంబర్ పెట్టండి.","सेटिंग में देश के कोड के साथ नंबर जोड़िए।","Add a phone number with country code in Settings."));return;}
         Uri link=Uri.parse("https://wa.me/"+phone.substring(1)+"?text="+Uri.encode(message));
         Intent open=new Intent(Intent.ACTION_VIEW,link);
         if(appFor("com.whatsapp")!=null)open.setPackage("com.whatsapp");
         else if(appFor("com.whatsapp.w4b")!=null)open.setPackage("com.whatsapp.w4b");
         else{status("WhatsApp is not installed.");return;}
-        try{startActivity(open);data.log("messages","WhatsApp draft opened",data.display(id));status(l("వాట్సాప్‌లో మెసేజ్ సిద్ధంగా ఉంది.","व्हाट्सऐप में मैसेज तैयार है।","WhatsApp draft ready; tap Send in WhatsApp."));}catch(Exception e){status("WhatsApp composer unavailable. No message was sent.");}
+        try{startActivity(open);data.log("messages","WhatsApp draft opened",contactName(id));status(l("వాట్సాప్‌లో మెసేజ్ సిద్ధంగా ఉంది.","व्हाट्सऐप में मैसेज तैयार है।","WhatsApp draft ready; tap Send in WhatsApp."));}catch(Exception e){status("WhatsApp composer unavailable. No message was sent.");}
     }
     private void startRecording(){
         if(!foreground||settings||recorder!=null||recordingStarting)return;
@@ -708,6 +824,16 @@ public final class MainActivity extends Activity {
         Switch offline=new Switch(this);offline.setText("Only on-device speech recognition");offline.setTextColor(GREEN);offline.setChecked(data.flag("offline",false));add(list,offline,-2);
         Switch interruptVoice=new Switch(this);interruptVoice.setText("Stop assistant when I speak (supported phones)");interruptVoice.setTextColor(GREEN);interruptVoice.setChecked(data.flag("interrupt_voice",true));add(list,interruptVoice,-2);
         add(list,text("Tap the mic at any time to interrupt speech. Automatic interruption needs the phone's echo cancellation.",13,GREEN,false),-2);
+        section(list,"Phone access");
+        TextView contactState=text(hasContactsPermission()?"Phone contacts are allowed.":"Phone contacts are not connected.",14,GREEN,false);add(list,contactState,-2);
+        Button contactsPermission=button("Allow phone contacts & calls",GOLD);
+        contactsPermission.setOnClickListener(v->{
+            if(!hasContactsPermission()||checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){
+                requestingContacts=true;pendingContactWords=Collections.emptyList();
+                requestPermissions(new String[]{Manifest.permission.READ_CONTACTS,Manifest.permission.CALL_PHONE},CONTACTS_PERMISSION);
+            }else refreshContacts(()->{contactState.setText("Loaded "+phoneDirectory.people().size()+" phone numbers.");Toast.makeText(this,"Phone contacts and calls allowed.",Toast.LENGTH_SHORT).show();});
+        });add(list,contactsPermission,58);
+        if(hasContactsPermission())refreshContacts(()->contactState.setText("Loaded "+phoneDirectory.people().size()+" phone numbers."));
         section(list,"02 · Family members");
         add(list,text("Use names your elder says at home. Enter more than one nickname or spelling.",14,GREEN,false),-2);
         ArrayList<EditText> names=new ArrayList<>(),numbers=new ArrayList<>(),aliases=new ArrayList<>();
@@ -719,6 +845,23 @@ public final class MainActivity extends Activity {
             addContactCard(cards,id,ids.size()+1,ids,names,numbers,aliases);names.get(names.size()-1).requestFocus();
             addMember.post(()->addMember.requestRectangleOnScreen(new android.graphics.Rect(0,0,addMember.getWidth(),addMember.getHeight()),false));
         });add(list,addMember,60);
+        Button fromPhone=button("Choose a family member from phone contacts",GREEN);
+        fromPhone.setOnClickListener(v->{
+            if(!hasContactsPermission()){requestingContacts=true;pendingContactWords=Collections.emptyList();requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},CONTACTS_PERMISSION);return;}
+            refreshContacts(()->{
+                if(!settings)return;
+                List<PhoneDirectory.Person> people=phoneDirectory.people();
+                if(people.isEmpty()){Toast.makeText(this,"No phone contacts found.",Toast.LENGTH_SHORT).show();return;}
+                String[] labels=people.stream().map(p->p.name+" · "+p.label+" · "+p.number).toArray(String[]::new);
+                new AlertDialog.Builder(this).setTitle("Choose family contact").setItems(labels,(dialog,which)->{
+                    PhoneDirectory.Person item=people.get(which);
+                    String id="family_"+UUID.randomUUID().toString().replace("-","");
+                    addContactCard(cards,id,ids.size()+1,ids,names,numbers,aliases);
+                    names.get(names.size()-1).setText(item.name);numbers.get(numbers.size()-1).setText(item.number);
+                    aliases.get(aliases.size()-1).requestFocus();
+                }).setNegativeButton("Close",null).show();
+            });
+        });add(list,fromPhone,60);
         section(list,"03 · Medicine & safety");
         EditText reminder=field(list,"Evening reminder (24-hour HH:mm)",data.get("reminder_time","21:00"),android.text.InputType.TYPE_CLASS_DATETIME|android.text.InputType.TYPE_DATETIME_VARIATION_TIME);
         Button phonePermission=button("Allow direct phone calls",GREEN);
@@ -790,6 +933,18 @@ public final class MainActivity extends Activity {
             requestingMic=false;
             if(allowed){ui.postDelayed(()->{if(foreground&&!settings)startRecognition();},300);}
             else{home(false);status(l("మైక్ పర్మిషన్ ఇవ్వలేదు.","माइक की अनुमति नहीं दी गई।","Microphone permission denied. Enable it in Android settings."));}
+        }else if(code==CONTACTS_PERMISSION){
+            requestingContacts=false;List<String> words=new ArrayList<>(pendingContactWords);float[] scores=pendingContactConfidence;
+            pendingContactWords=Collections.emptyList();pendingContactConfidence=null;
+            boolean callContext=!words.isEmpty()&&SystemClock.elapsedRealtime()-contactsRequestAt<45000;
+            if(hasContactsPermission()){
+                refreshContacts(()->{
+                    if(callContext){
+                        ui.postDelayed(()->{if(foreground&&!settings&&page.equals("contact_permission"))handleResults(words,scores);},250);
+                    }else if(settings){Toast.makeText(this,"Phone contacts connected. Choose a family member or save settings.",Toast.LENGTH_LONG).show();}
+                });
+            }else if(callContext&&foreground){feedback(l("కాంటాక్ట్స్ పర్మిషన్ ఇవ్వాలి.","कॉन्टैक्ट्स की अनुमति चाहिए।","Contact permission is needed."));}
+            else Toast.makeText(this,"Contacts permission was not granted.",Toast.LENGTH_SHORT).show();
         }else if(code==RECORD_MIC){
             recordPermissionPending=false;
             if(allowed)ui.postDelayed(()->{if(foreground&&!settings&&page.equals("record_permission"))startRecording();},300);
@@ -818,7 +973,7 @@ public final class MainActivity extends Activity {
         }
     }
     @Override protected void onResume(){
-        super.onResume();foreground=true;refreshApps();
+        super.onResume();foreground=true;refreshApps();if(hasContactsPermission())refreshContacts(null);else{phoneDirectory.clear();contactsLoaded=false;}
         if(recorder!=null){showRecordingScreen();return;}
         greetIfIdle();
         if(!settings&&recorder==null&&!externalVoice&&!requestingMic&&!requestingCall&&!voiceResultPending)checkAlerts();
@@ -828,13 +983,13 @@ public final class MainActivity extends Activity {
         if(recordingStarting)cancelRecordStart();
         // Pausing during a permission prompt or transient overlay is not
         // the same as leaving the visible recorder.
-        if(recorder==null&&!settings&&!externalVoice&&!requestingMic&&!requestingCall&&!recordPermissionPending&&!voiceResultPending)home(false);
+        if(recorder==null&&!settings&&!externalVoice&&!requestingMic&&!requestingCall&&!recordPermissionPending&&!requestingContacts&&!voiceResultPending)home(false);
     }
     @Override protected void onStop(){
         super.onStop();if(recorder!=null)finishRecording(true);
     }
     @Override protected void onDestroy(){
-        foreground=false;cancelRecordStart();cancelRecognition();stopSpeech();releasePlayer();if(recorder!=null)finishRecording(true);
+        foreground=false;contactsWorker.shutdownNow();phoneDirectory.clear();cancelRecordStart();cancelRecognition();stopSpeech();releasePlayer();if(recorder!=null)finishRecording(true);
         if(tts!=null)tts.shutdown();ui.removeCallbacksAndMessages(null);super.onDestroy();
     }
     @Override public void onBackPressed(){

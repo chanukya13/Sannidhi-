@@ -65,20 +65,40 @@ public final class VoiceRouter {
         return out;
     }
     private static List<Item> contactMatches(String text,List<Item> list){
-        List<Item> out=new ArrayList<>();
-        String padded=" "+text+" ";
+        Map<Item,String> best=new LinkedHashMap<>();String padded=" "+text+" ";
         for(Item item:list){
             for(String alias:item.aliases){
                 String w=norm(alias);if(w.isEmpty())continue;
-                if(padded.contains(" "+w+" ")){out.add(item);break;}
-                boolean suffix=false;
-                for(String end:new String[]{"కి","కు","కీ","గారికి","గారికి","ki","ku","को","के","जी"}){
-                    if(padded.contains(" "+w+end+" ")){suffix=true;break;}
+                boolean matched=padded.contains(" "+w+" ");
+                if(!matched)for(String end:new String[]{"కి","కు","కీ","గారికి","ki","ku","को","के","जी"}){
+                    if(padded.contains(" "+w+end+" ")){matched=true;break;}
                 }
-                if(suffix){out.add(item);break;}
+                if(matched&&(best.get(item)==null||w.length()>best.get(item).length()))best.put(item,w);
             }
         }
+        List<Item> out=new ArrayList<>(best.keySet());
+        List<Item> snapshot=new ArrayList<>(out);
+        out.removeIf(item->snapshot.stream().anyMatch(other->other!=item&&best.get(other).length()>best.get(item).length()
+            &&(" "+best.get(other)+" ").contains(" "+best.get(item)+" ")));
         return out;
+    }
+    static boolean isCallRequest(String text){
+        return has(norm(text),"call","phone","dial","కాల్","ఫోన్","కాల్ చేయి","ఫోన్ చెయ్యి","ఫోను","कॉल","फोन","फ़ोन","call chey");
+    }
+    static Command contactByName(List<String> texts,float[] scores,List<Item> contacts){
+        if(texts==null||texts.isEmpty())return new Command(Kind.UNKNOWN);
+        List<String> names=new ArrayList<>();
+        for(int i=0;i<texts.size();i++){
+            String t=texts.get(i);
+            Command parsed=parse(t,Collections.emptyList(),contacts);
+            if(parsed.kind==Kind.STOP)return new Command(Kind.STOP);
+            List<Item> found=contactMatches(norm(t),contacts);
+            if(found.size()!=1){if(i==0)return new Command(found.isEmpty()?Kind.UNKNOWN:Kind.AMBIGUOUS);continue;}
+            if(i==0||score(scores,i)<0||score(scores,0)<0||score(scores,i)>=Math.max(.35f,score(scores,0)-.25f))names.add(found.get(0).id);
+        }
+        if(names.isEmpty()||(score(scores,0)>=0&&score(scores,0)<.35f))return new Command(Kind.UNKNOWN);
+        if(new HashSet<>(names).size()!=1)return new Command(Kind.AMBIGUOUS);
+        return new Command(Kind.CALL,names.get(0));
     }
     static boolean isOpenRequest(String text){
         return has(norm(text),"open","launch","ఓపెన్","ఓపెను","తెరువు","తెరవండి","తెరచు","తెరిచి పెట్టు","ఖోలో","खोलो","खोल दो","खोल","ओपन","kholo","khol do");
@@ -109,7 +129,7 @@ public final class VoiceRouter {
             if(found.size()==1)return new Command(Kind.OPEN,found.get(0).id);
             return new Command(found.isEmpty()?Kind.UNKNOWN:Kind.AMBIGUOUS);
         }
-        if(has(s,"call","phone","dial","కాల్","ఫోన్","కాల్ చేయి","ఫోన్ చెయ్యి","ఫోను","कॉल","फोन","फ़ोन","call chey")){
+        if(isCallRequest(s)){
             // A conversation about a past/missed call is not a dial command.
             String command=correction(s);
             if(has(command,"missed call","got a call","received a call","incoming call","called me","call history","call log","call from","కాల్ వచ్చింది","కాల్ వచ్చిందా","మిస్డ్ కాల్","कॉल आया","मिस्ड कॉल","फोन आया"))

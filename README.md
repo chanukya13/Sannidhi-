@@ -45,16 +45,29 @@ You do not need a server, Google Cloud key, OpenAI key or web account.
 The device's default speech recognition service may need an internet
 connection and the relevant language pack.
 
-## Version 1.4: audible direct-action demo
+## Version 1.5: phone contacts, app discovery and accessible settings
 
-- Hold **Sannidhi** to open caregiver settings. Choose Telugu, Hindi, or
+- Tap **⚙ Settings** in the top-right corner (long-pressing Sannidhi also works). Choose Telugu, Hindi, or
   English; preview the phone's installed voice. The phrase set is simplified
   in each language. Voice/accent quality depends on installed Android TTS.
+- Tap **Allow phone contacts & calls** inside Settings. Android requests
+  Contacts and Phone permissions. Sannidhi can read saved phone names and
+  numbers locally, resolve matching calls, and import a selected contact into
+  a family card. Phone numbers stay in local memory unless explicitly saved
+  by the caregiver. Device contacts are not uploaded by Sannidhi.
 - Add family cards with the large **+ Add family member** button after the
   existing cards. Save a name and phone number; use comma-separated nicknames
   such as చిన్నా, Chinna, Chyna, छोटू. Configure the first contact with a
   phone number for family-warning drafts. A clear named call is direct after
   Android Phone permission; there is no yes/no step.
+- Android launcher discovery and targeted visibility now include ChatGPT
+  and common app packages; a known explicit app command can use Android's
+  own launch sender on supported devices if its launcher entry was hidden.
+  The recognizer can use public app-name bias strings on supported phones;
+  it is not a guarantee of perfect transcription.
+- For an ambiguous call, Sannidhi asks for the name once (not yes/no) and
+  automatically listens again. A clear name and call command proceeds
+  straight to the spoken acknowledgement and dial request.
 - Activities and Messages show local action history (up to 300 recent
   events), including call requests, apps opened, recordings, medicine logs,
   reminders, WhatsApp drafts, and suspected scam alerts. These are not a
@@ -170,8 +183,7 @@ The app can be selected as an Android home app using **Choose Android home
 app** in caregiver settings. This is optional and reversible through the
 phone's usual Home app setting. Start by testing it as a regular app.
 
-No contacts-wide, location, storage-wide, accessibility or screen
-capture permission is needed.
+READ_CONTACTS is optional for addressing real phone contacts. No location, storage-wide, accessibility or screen capture permission is needed by Sannidhi.
 
 ## Prototype boundary
 

@@ -76,6 +76,26 @@ public class RouterSelfTest {
     check(VoiceRouter.finalCommand(List.of("open Instagram and Spotify"),null,moreApps,contacts).kind==VoiceRouter.Kind.AMBIGUOUS,"two different apps never guessed");
     check(VoiceRouter.isOpenRequest("open not installed app"),"missing app request detected");
     check(AppAliases.regionalLabel("com.instagram.android","Instagram","te").equals("ఇన్‌స్టాగ్రామ్"),"localized app audio label");
+    List<VoiceRouter.Item> gpt=List.of(new VoiceRouter.Item("com.openai.chatgpt","ChatGPT",AppAliases.aliases("com.openai.chatgpt","ChatGPT")));
+    check(VoiceRouter.finalCommand(List.of("open chat g p t"),null,gpt,contacts).target.equals("com.openai.chatgpt"),"ChatGPT acronym spacing");
+    check(VoiceRouter.finalCommand(List.of("చాట్ జిపిటి ఓపెన్ చెయ్"),null,gpt,contacts).target.equals("com.openai.chatgpt"),"ChatGPT Telugu");
+    check(VoiceRouter.finalCommand(List.of("चैट जी पी टी खोलो"),null,gpt,contacts).target.equals("com.openai.chatgpt"),"ChatGPT Hindi");
+    check(VoiceRouter.finalCommand(List.of("open ChatGPT"),null,AppAliases.knownItems(),contacts).target.equals("com.openai.chatgpt"),"known app fallback target");
+    List<VoiceRouter.Item> phone=List.of(
+      new VoiceRouter.Item("d1","Ravi Kumar","Ravi","రవి కుమార్","రవి"),
+      new VoiceRouter.Item("d2","Ravi Reddy","Ravi","రవి రెడ్డి","రవి"),
+      new VoiceRouter.Item("d3","Chyna","చిన్నా","चिन्ना"),
+      new VoiceRouter.Item("d4","Anita mobile","Anita"),
+      new VoiceRouter.Item("d5","Anita work","Anita"));
+    check(VoiceRouter.finalCommand(List.of("call Ravi Kumar"),null,apps,phone).target.equals("d1"),"full real contact name");
+    check(VoiceRouter.finalCommand(List.of("call Ravi"),null,apps,phone).kind==VoiceRouter.Kind.AMBIGUOUS,"multiple same first names");
+    check(VoiceRouter.finalCommand(List.of("రవి రెడ్డికి కాల్ చెయ్"),null,apps,phone).target.equals("d2"),"Telugu full contact name");
+    check(VoiceRouter.finalCommand(List.of("make a call to Chyna"),null,apps,phone).target.equals("d3"),"direct Chyna call");
+    check(VoiceRouter.contactByName(List.of("Ravi Kumar"),null,phone).target.equals("d1"),"clarification only name");
+    check(VoiceRouter.contactByName(List.of("Ravi"),null,phone).kind==VoiceRouter.Kind.AMBIGUOUS,"ambiguous clarification still safe");
+    check(VoiceRouter.contactByName(List.of("no"),null,phone).kind==VoiceRouter.Kind.STOP,"explicit cancellation");
+    check(VoiceRouter.contactByName(List.of("Anita work"),null,phone).target.equals("d5"),"qualified work contact");
+    check(VoiceRouter.contactByName(List.of("yes"),null,phone).kind==VoiceRouter.Kind.UNKNOWN,"yes never calls");
     System.out.println(count+" checks passed");
   }
 }
