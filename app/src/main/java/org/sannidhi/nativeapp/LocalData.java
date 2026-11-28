@@ -10,7 +10,7 @@ final class LocalData {
     String get(String key,String fallback){return p.getString(key,fallback);}
     void set(String key,String value){p.edit().putString(key,value).apply();}
     boolean flag(String key,boolean fallback){return p.getBoolean(key,fallback);}
-    void flag(String key,boolean value){p.edit().putBoolean(key,value).apply();}
+    void setFlag(String key,boolean value){p.edit().putBoolean(key,value).apply();}
     String language(){return get("language","te");}
     String locale(){return language().equals("hi")?"hi-IN":language().equals("en")?"en-IN":"te-IN";}
     String elder(){return get("elder","Lakshmi");}

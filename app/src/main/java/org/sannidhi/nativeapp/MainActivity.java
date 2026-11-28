@@ -544,10 +544,10 @@ public final class MainActivity extends Activity {
         Switch direct=new Switch(this);direct.setText("Direct calls after explicit voice confirmation");direct.setTextColor(GREEN);direct.setChecked(data.flag("direct_call",false)&&checkSelfPermission(Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED);add(list,direct,-2);
         direct.setOnCheckedChangeListener((view,checked)->{
             if(checked&&checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.CALL_PHONE},CALL);
-            if(!checked)data.flag("direct_call",false);
+            if(!checked)data.setFlag("direct_call",false);
         });
         Switch guardian=new Switch(this);guardian.setText("Enable local suspected-scam guardian");guardian.setTextColor(GREEN);guardian.setChecked(data.flag("guardian_enabled",false));add(list,guardian,-2);
-        guardian.setOnCheckedChangeListener((view,checked)->data.flag("guardian_enabled",checked));
+        guardian.setOnCheckedChangeListener((view,checked)->data.setFlag("guardian_enabled",checked));
         Button notification=button("Open Android notification access",GREEN);
         notification.setOnClickListener(v->{
             try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
@@ -569,9 +569,9 @@ public final class MainActivity extends Activity {
                 data.set("phone_"+ids[i],numbers.get(i).getText().toString());
                 data.set("alias_"+ids[i],aliases.get(i).getText().toString().trim());
             }
-            data.flag("offline",offline.isChecked());data.set("reminder_time",proposed);
-            data.flag("direct_call",direct.isChecked()&&checkSelfPermission(Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED);
-            data.flag("guardian_enabled",guardian.isChecked());
+            data.setFlag("offline",offline.isChecked());data.set("reminder_time",proposed);
+            data.setFlag("direct_call",direct.isChecked()&&checkSelfPermission(Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED);
+            data.setFlag("guardian_enabled",guardian.isChecked());
             applyVoice();buildLauncher();home(true);
         });add(list,save,-2);
         add(list,text("Phone test tools",20,GREEN,true),-2);
@@ -611,7 +611,7 @@ public final class MainActivity extends Activity {
             if(allowed){ui.postDelayed(()->{if(foreground&&!settings)startRecognition();},300);}
             else{home(false);status(l("మైక్ పర్మిషన్ ఇవ్వలేదు.","माइक की अनुमति नहीं दी गई।","Microphone permission denied. Enable it in Android settings."));}
         }else if(code==CALL){
-            if(!allowed)data.flag("direct_call",false);
+            if(!allowed)data.setFlag("direct_call",false);
             Toast.makeText(this,allowed?"Permission granted. Save settings to enable direct calls.":"Direct calls disabled; the dialer is still available.",Toast.LENGTH_LONG).show();
         }else if(code==NOTIFY&&!allowed)Toast.makeText(this,"Background safety and medicine notifications will be unavailable.",Toast.LENGTH_LONG).show();
     }
