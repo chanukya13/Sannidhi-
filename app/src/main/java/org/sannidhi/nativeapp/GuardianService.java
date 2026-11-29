@@ -60,7 +60,23 @@ public final class GuardianService extends NotificationListenerService {
             return new Scan(true,checked,suspected);
         }catch(Exception ignored){return new Scan(false,0,0);}
     }
+    static boolean available(){return connected.get()!=null;}
+    private void routineUpdate(StatusBarNotification sbn){
+        if(sbn==null||sbn.getNotification()==null||sbn.getPackageName().equals(getPackageName())||(sbn.getNotification().flags&Notification.FLAG_GROUP_SUMMARY)!=0)return;
+        RoutineStore store=new RoutineStore(this);
+        if(store.all().stream().noneMatch(r->r.enabled&&r.pkg.equals(sbn.getPackageName())))return;
+        List<String> lines=new ArrayList<>(content(sbn));
+        Bundle extras=sbn.getNotification().extras;
+        if(extras!=null){CharSequence title=extras.getCharSequence(Notification.EXTRA_TITLE);if(title!=null)lines.add(title.toString());}
+        store.markUpdate(sbn.getPackageName(),lines,sbn.getPostTime());
+    }
+    static void refreshRoutineUpdates(){
+        GuardianService service=connected.get();if(service==null)return;
+        try{StatusBarNotification[] values=service.getActiveNotifications();if(values!=null)for(StatusBarNotification sbn:values)service.routineUpdate(sbn);}catch(Exception ignored){}
+    }
     @Override public void onNotificationPosted(StatusBarNotification sbn){
+        // Only configured apps qualify; match a user-provided phrase in memory.
+        routineUpdate(sbn);
         String source=source(sbn);
         if(source.isEmpty()||sbn.getNotification()==null)return;
         if((sbn.getNotification().flags&Notification.FLAG_GROUP_SUMMARY)!=0)return;

@@ -35,6 +35,8 @@ public final class AppAliases {
         add("com.openai.chatgpt","ChatGPT","చాట్ జీపీటీ","चैट जीपीटी","chat gpt","chatgpt","chat g p t","chat gpt app","chat gpt ai","chat gbt","chat g p tea","chat gptt","చాట్ జిపిటి","చాట్ జీ పీ టీ","చాట్ జి పి టి","చాట్ జిపిటి","చాట్‌జీపీటీ","చాట్ జి పి టీ","చాట్ జిపిటీ","चैट जी पी टी","चैट जीपीट","चैट जिपिटी","चैट जी पी टी ऐप");
         add("com.github.android","GitHub","గిట్‌హబ్","गिटहब","git hub","git-hub","github app","get hub","gethub","git hab","githab","git hup","గిట్ హబ్","గిట్హబ్","గిట్ హబు","గిట్ హాబ్","గెట్ హబ్","గిట్ హప్","गिट हब","गिट हब ऐप","गिटहब ऐप","गेट हब","गिट हब खोलो");
         add("com.linkedin.android","LinkedIn","లింక్డ్‌ఇన్","लिंक्डइन","linked in","లింక్డిన్","लिंक्ड इन");
+        add("us.zoom.videomeetings","Zoom","జూమ్","ज़ूम","zoom meeting","zoom class","जूम");
+        add("com.google.android.apps.meetings","Google Meet","గూగుల్ మీట్","गूगल मीट","meet");
         add("com.microsoft.teams","Teams","టీమ్స్","टीम्स","microsoft teams");
         add("com.microsoft.emmx","Microsoft Edge","ఎడ్జ్","एज","edge");
         add("com.google.android.apps.docs","Google Drive","గూగుల్ డ్రైవ్","गूगल ड्राइव","drive");

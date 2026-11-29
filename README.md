@@ -287,3 +287,51 @@ and a supported messaging integration.
 - https://developer.android.com/reference/android/speech/RecognizerIntent
 - https://developer.android.com/reference/android/speech/tts/TextToSpeech
 - https://developer.android.com/training/package-visibility
+
+## v2.1 — Everyday playback, daily routines and localized settings
+
+v2.0 remains in Git history at commit 024f6d9f7b57574590ce7d0256b17ddd98cab959.
+v2.1 retains native calling, app launch, camera, recording, safety, alarms,
+medicine and activity history. The app launches with no secret keys.
+
+- **Music:** “Play songs” first attempts to resume the selected or most recent
+  media session, including a paused track. When notification access is not
+  available, it tries Android's last media-button receiver; then uses the
+  standard any-music search-and-play intent. Actual playback depends on the
+  receiving app, active session and device.
+- **Video:** “Play Super Bottom from YouTube” first checks a saved exact video
+  link, then tries the YouTube media session and Android video-play intent.
+  If neither is supported, the assistant explicitly announces a YouTube search
+  fallback. There is no fabricated video-ID lookup; arbitrary title lookup
+  without YouTube Data API credentials cannot guarantee autoplay. In Settings
+  → Music & videos, save the spoken title and actual YouTube share link once.
+- **Daily classes:** “Remind me every day at 7 PM to attend my Zoom class”
+  creates a recurring routine. If time or app selection is missing, a small
+  setup dialog appears. In Settings → Daily routines & classes, a caregiver
+  can edit the time, app, optional matching notification phrase (e.g. a named
+  Telegram group), and HTTPS meeting/class link. Routine notification access
+  is opt-in. Only a matching timestamp is retained, not notification contents.
+  A matching update is not proof of an actual class. No matching update is
+  **unknown**, not proof that a class is canceled. Android cannot read all
+  private in-app schedules. Tap a reminder to open the stored link/app, or
+  say “Open my class.” Reminders recur after restart and time-zone changes.
+  Grant notification permission and exact-alarm access for precise scheduling;
+  inexact fallback may be delayed by Android power management. While Sannidhi
+  is foregrounded, the reminder is spoken; while backgrounded it is an Android
+  notification, never an unsolicited background app launch.
+- **Settings:** a centered settings gear, no home version/hint line, name and
+  language, real family members only, one blank nickname/number card on a
+  fresh install, plus button, collapsible routine/media/safety/history/advanced
+  sections, and a persistent save button. Save the selected language to apply
+  Telugu, Hindi or English throughout app-owned screens; app-provided names,
+  personal names, links and OS/provider UI remain as supplied.
+- Speech is still Android SpeechRecognizer. A Wispr API is not configured.
+  No claim of Wispr-backed voice recognition is made.
+
+### Testing v2.1
+The workflow now runs RouterSelfTest, SafetyRulesSelfTest and RoutineSelfTest
+before building the signed debug APK. Physical Android microphone quality,
+third-party media behavior and scheduling under device battery restrictions
+must be checked on the actual phone. Debug APK certificates issued by separate
+CI runners may differ; retain older builds and avoid erasing user data to
+resolve a signature conflict without a backup.

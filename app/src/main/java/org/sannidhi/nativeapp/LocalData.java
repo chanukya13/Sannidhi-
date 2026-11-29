@@ -27,7 +27,12 @@ final class LocalData {
     String elder(){return get("elder","Lakshmi");}
     List<String> contactIds(){
         String stored=get("family_ids","");
-        return !p.contains("family_ids")?new ArrayList<>(Arrays.asList(DEFAULT_IDS)):stored.isEmpty()?new ArrayList<>():new ArrayList<>(Arrays.asList(stored.split(",")));
+        List<String> ids=!p.contains("family_ids")?new ArrayList<>(Arrays.asList(DEFAULT_IDS)):stored.isEmpty()?new ArrayList<>():new ArrayList<>(Arrays.asList(stored.split(",")));
+        ids.removeIf(id->Arrays.asList(DEFAULT_IDS).contains(id)&&!p.contains("phone_"+id)&&!p.contains("alias_"+id)&&!p.contains("name_"+id));
+        // Older versions saved demonstration names with empty numbers. Hide
+        // those placeholders only; preserve any real nickname or phone.
+        ids.removeIf(id->Arrays.asList(DEFAULT_IDS).contains(id)&&name(id).equals(defaultName(id))&&phone(id).isEmpty()&&get("alias_"+id,"").trim().isEmpty());
+        return ids;
     }
     void saveContacts(List<String> ids){set("family_ids",String.join(",",ids));}
     String defaultName(String id){return id.equals("chinna")?"Chinna":id.equals("ramesh")?"Ramesh":id.equals("anjali")?"Anjali":"";}

@@ -10,7 +10,7 @@ public final class VoiceRouter {
         STOP_RECORD, MEDICINE, FAMILY_ALERT, PLAY_RECORDINGS, SCAN_MESSAGES, SET_ALARM, ALARM_TIME_NEEDED,
         SET_TIMER, TIMER_DURATION_NEEDED, SHOW_ALARMS, SHOW_TIMERS, TELL_TIME, TELL_DATE, BATTERY,
         FLASHLIGHT, VOLUME, WIFI_SETTINGS, BLUETOOTH_SETTINGS, INTERNET_SETTINGS, CAMERA,
-        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS }
+        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS, ADD_ROUTINE, SHOW_ROUTINES, OPEN_ROUTINE }
     public static final class Item {
         public final String id, label;
         public final List<String> aliases;
@@ -173,6 +173,7 @@ public final class VoiceRouter {
         if(has(s,"don't","do not","dont","never","చేయకు","చెయ్యకు","తెరవకు","मत खोलो","मत लगाओ","मत करना","मत करो","నాకు వద్దు")
             ||has(active,"no","not","cancel","vaddu","వద్దు","వద్దండి","मत","nahi","नहीं","रहने दो","మానేయ్")
             ||s.endsWith(" కాదు")||s.endsWith(" नहीं")||s.endsWith(" nahi"))return new Command(Kind.STOP);
+        Command routine=RoutineCommands.parse(text,s,apps);if(routine!=null)return routine;
         Command media=MediaCommands.parse(s,apps);if(media!=null)return media;
         if(has(s,"take a photo","take photo","click a photo","click photo","capture photo","capture a photo","take a picture","click a picture","take a selfie","selfie","ఫోటో తీయి","ఫోటో తీయండి","ఫోటో తీయ్","ఫోటో క్లిక్","సెల్ఫీ","फोटो खींचो","फोटो लो","फोटो क्लिक","सेल्फी")){
             boolean front=has(s,"selfie","front camera","సెల్ఫీ","ఫ్రంట్ కెమెరా","सेल्फी","फ्रंट कैमरा");
@@ -244,7 +245,8 @@ public final class VoiceRouter {
         for(int i=0;i<texts.size();i++){
             float v=score(scores,i);
             if(i>0){
-                Kind candidate=parse(texts.get(i),apps,contacts).kind;
+                Command alternative=parse(texts.get(i),apps,contacts);Kind candidate=alternative.kind;
+                if((first.kind==Kind.MEDIA_VIDEO||first.kind==Kind.MEDIA_MUSIC)&&candidate==first.kind&&first.target.equals(alternative.target)&&!first.message.isEmpty())continue;
                 if((first.kind==Kind.SET_ALARM&&candidate==Kind.ALARM_TIME_NEEDED)||(first.kind==Kind.SET_TIMER&&candidate==Kind.TIMER_DURATION_NEEDED))continue;
             }
             if(i==0||v<0||top<0||v>=Math.max(0.35f,top-0.25f))credible.add(texts.get(i));
@@ -252,7 +254,7 @@ public final class VoiceRouter {
         Command best=alternatives(credible,apps,contacts);
         if(best.kind==Kind.AMBIGUOUS)return best;
         if(best.kind==Kind.STOP&&first.kind!=Kind.STOP)return new Command(Kind.UNKNOWN);
-        if(best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT||best.kind==Kind.SET_ALARM||best.kind==Kind.SET_TIMER||best.kind==Kind.FLASHLIGHT||best.kind==Kind.VOLUME||best.kind==Kind.SMS_DRAFT||best.kind==Kind.WHATSAPP_DRAFT||best.kind==Kind.PHOTO_CAPTURE){
+        if(best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT||best.kind==Kind.SET_ALARM||best.kind==Kind.SET_TIMER||best.kind==Kind.FLASHLIGHT||best.kind==Kind.VOLUME||best.kind==Kind.SMS_DRAFT||best.kind==Kind.WHATSAPP_DRAFT||best.kind==Kind.PHOTO_CAPTURE||best.kind==Kind.ADD_ROUTINE){
             if(!first.key().equals(best.key())||(top>=0&&top<0.45f))return new Command(Kind.AMBIGUOUS);
         }
         if(first.kind!=Kind.UNKNOWN&&!first.key().equals(best.key()))return new Command(Kind.AMBIGUOUS);

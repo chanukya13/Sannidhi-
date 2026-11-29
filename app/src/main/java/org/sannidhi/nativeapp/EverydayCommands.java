@@ -54,7 +54,7 @@ final class EverydayCommands {
         boolean am=has(s,"am","a m","morning","early morning","ఉదయం","పొద్దున","పొద్దుట","सुबह","subah","udayam","poddu");
         boolean pm=has(s,"pm","p m","afternoon","evening","night","tonight","మధ్యాహ్నం","సాయంత్రం","రాత్రి","दोपहर","शाम","रात","raat","evening");
         if(am&&pm)return "";
-        if(has(s,"or","లేదా","या"))return "";
+        if(Arrays.asList(s.split(" ")).stream().anyMatch(x->VoiceRouter.eq(x,"or","లేదా","या")))return "";
         if(has(s,"midnight","అర్ధరాత్రి","आधी रात"))return "00:00";
         if(has(s,"noon","మధ్యాహ్నం 12","दोपहर 12")&&!s.matches(".*\\b(?!12\\b)\\d+\\b.*"))return "12:00";
         Matcher m=Pattern.compile("(?<![\\p{L}\\p{N}])([0-9]{1,2})(?![0-9])(?:\\s+([0-9]{1,2})(?![0-9]))?").matcher(s);
