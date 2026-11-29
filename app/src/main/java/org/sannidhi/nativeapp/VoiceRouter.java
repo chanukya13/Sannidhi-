@@ -7,7 +7,10 @@ import java.util.*;
  * initiate a direct action; a partial transcript is never authorization. */
 public final class VoiceRouter {
     public enum Kind { UNKNOWN, AMBIGUOUS, START, STOP, REPLAY, OPEN, CALL, RECORD,
-        STOP_RECORD, MEDICINE, FAMILY_ALERT, PLAY_RECORDINGS }
+        STOP_RECORD, MEDICINE, FAMILY_ALERT, PLAY_RECORDINGS, SCAN_MESSAGES, SET_ALARM, ALARM_TIME_NEEDED,
+        SET_TIMER, TIMER_DURATION_NEEDED, SHOW_ALARMS, SHOW_TIMERS, TELL_TIME, TELL_DATE, BATTERY,
+        FLASHLIGHT, VOLUME, WIFI_SETTINGS, BLUETOOTH_SETTINGS, INTERNET_SETTINGS, CAMERA,
+        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT }
     public static final class Item {
         public final String id, label;
         public final List<String> aliases;
@@ -20,12 +23,16 @@ public final class VoiceRouter {
         public final Kind kind;
         public final String target;
         public final boolean remind;
+        public final String message;
         public Command(Kind kind){this(kind,"",false);}
         public Command(Kind kind,String target){this(kind,target,false);}
         public Command(Kind kind,String target,boolean remind){
-            this.kind=kind; this.target=target; this.remind=remind;
+            this(kind,target,remind,"");
         }
-        String key(){return kind+"|"+target+"|"+remind;}
+        public Command(Kind kind,String target,boolean remind,String message){
+            this.kind=kind;this.target=target;this.remind=remind;this.message=message;
+        }
+        String key(){return kind+"|"+target+"|"+remind+"|"+message;}
     }
     static String norm(String s){
         return Normalizer.normalize(s==null?"":s,Normalizer.Form.NFKC)
@@ -139,13 +146,29 @@ public final class VoiceRouter {
         }
         return prev[b.length()];
     }
+    private static Command messageDraft(String text,List<Item> contacts){
+        java.util.regex.Matcher marker=java.util.regex.Pattern.compile("(?i)(?:\\bsaying\\b|\\bwith the message\\b|\\bmessage body\\b|అని చెప్పు|అని మెసేజ్|लिखो|लिखकर भेजो)\\s*[:,-]?\\s*").matcher(text);
+        if(!marker.find())return null;
+        String header=norm(text.substring(0,marker.start())),body=text.substring(marker.end()).trim();
+        if(!has(header,"send","message","sms","whatsapp","మెసేజ్","మెసేజి","పంపు","मैसेज","भेजो","व्हाट्सऐप"))return null;
+        if(has(header,"don't","do not","not","cancel","వద్దు","పంపకు","मत","नहीं"))return new Command(Kind.STOP);
+        List<Item> found=contactMatches(header,contacts);
+        if(found.size()!=1||body.isEmpty())return new Command(found.size()>1?Kind.AMBIGUOUS:Kind.UNKNOWN);
+        boolean wa=has(header,"whatsapp","whats app","వాట్సాప్","వాట్సప్","व्हाट्सऐप","वॉट्सऐप");
+        return new Command(wa?Kind.WHATSAPP_DRAFT:Kind.SMS_DRAFT,found.get(0).id,false,body);
+    }
     public static Command parse(String text,List<Item> apps,List<Item> contacts){
         String s=norm(text);
+        Command draft=messageDraft(text==null?"":text,contacts);if(draft!=null)return draft;
         if(eq(s,"start","స్టార్ట్","మొదలు","शुरू","स्टार्ट","shuru"))return new Command(Kind.START);
         if(eq(s,"stop","no","cancel","vaddu","వద్దు","వద్దండి","ఆపు","రద్దు","मत करो","नहीं","रुको","बस","rehne do","रहने दो"))return new Command(Kind.STOP);
         if(eq(s,"repeat","malli cheppu","మళ్లీ చెప్పు","మళ్ళీ చెప్పు","మరోసారి చెప్పు","మళ్ళీ చెప్పండి","ఇంకోసారి చెప్పు","फिर से बोलो","फिर बोलो","dobara bolo"))return new Command(Kind.REPLAY);
         if(has(s,"stop recording","recording stop","recording aapu","రికార్డింగ్ ఆపు","రికార్డింగ్ ఆపేయ్","ఆడియో ఆపు","रिकॉर्डिंग बंद","रिकॉर्डिंग रोक","recording band"))return new Command(Kind.STOP_RECORD);
         if(has(s,"play recordings","my recordings","recordings chupinchu","రికార్డింగ్స్","రికార్డింగ్ చూపించు","रिकॉर्डिंग दिखाओ","रिकॉर्डिंग सुनाओ"))return new Command(Kind.PLAY_RECORDINGS);
+        // Read-only queries such as "check whether there are fake messages or not"
+        // are not cancellation commands.
+        Command query=EverydayCommands.query(s);
+        if(query!=null)return query;
         String active=correction(s);
         if(has(s,"don't","do not","dont","never","చేయకు","చెయ్యకు","తెరవకు","मत खोलो","मत लगाओ","मत करना","मत करो","నాకు వద్దు")
             ||has(active,"no","not","cancel","vaddu","వద్దు","వద్దండి","मत","nahi","नहीं","रहने दो","మానేయ్")
@@ -160,6 +183,8 @@ public final class VoiceRouter {
             if(tell&&who.size()!=1)return new Command(Kind.AMBIGUOUS);
             return new Command(Kind.MEDICINE,tell?who.get(0).id:"",has(s,"remind","gurthu","gurtu","గుర్తు","రాత్రి","night","याद","रात"));
         }
+        Command everyday=EverydayCommands.parse(text,s);
+        if(everyday!=null)return everyday;
         if(isOpenRequest(s)){
             List<Item> found=matches(correction(s),apps);
             if(found.size()==1)return new Command(Kind.OPEN,found.get(0).id);
@@ -212,12 +237,16 @@ public final class VoiceRouter {
         List<String> credible=new ArrayList<>();
         for(int i=0;i<texts.size();i++){
             float v=score(scores,i);
+            if(i>0){
+                Kind candidate=parse(texts.get(i),apps,contacts).kind;
+                if((first.kind==Kind.SET_ALARM&&candidate==Kind.ALARM_TIME_NEEDED)||(first.kind==Kind.SET_TIMER&&candidate==Kind.TIMER_DURATION_NEEDED))continue;
+            }
             if(i==0||v<0||top<0||v>=Math.max(0.35f,top-0.25f))credible.add(texts.get(i));
         }
         Command best=alternatives(credible,apps,contacts);
         if(best.kind==Kind.AMBIGUOUS)return best;
         if(best.kind==Kind.STOP&&first.kind!=Kind.STOP)return new Command(Kind.UNKNOWN);
-        if(best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT){
+        if(best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT||best.kind==Kind.SET_ALARM||best.kind==Kind.SET_TIMER||best.kind==Kind.FLASHLIGHT||best.kind==Kind.VOLUME||best.kind==Kind.SMS_DRAFT||best.kind==Kind.WHATSAPP_DRAFT){
             if(!first.key().equals(best.key())||(top>=0&&top<0.45f))return new Command(Kind.AMBIGUOUS);
         }
         if(first.kind!=Kind.UNKNOWN&&!first.key().equals(best.key()))return new Command(Kind.AMBIGUOUS);

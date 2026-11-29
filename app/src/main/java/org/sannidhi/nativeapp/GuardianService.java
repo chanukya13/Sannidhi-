@@ -4,27 +4,72 @@ import android.os.Bundle;
 import android.provider.Telephony;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
+import java.util.*;
+import java.lang.ref.WeakReference;
 
-/** Optional local-only notification access. Normal messages and ordinary OTPs
- * are neither stored nor reproduced. Only a pending suspected-scam flag remains. */
+/** Optional local-only defensive notification screening. Raw messages and OTPs
+ * are never stored or sent. The active-notification scan is explicitly invoked
+ * by the user's voice command, whether or not proactive warnings are enabled. */
 public final class GuardianService extends NotificationListenerService {
+    private static volatile WeakReference<GuardianService> connected=new WeakReference<>(null);
+    static final class Scan {
+        final boolean available;final int checked,suspected;
+        Scan(boolean available,int checked,int suspected){this.available=available;this.checked=checked;this.suspected=suspected;}
+    }
+    @Override public void onListenerConnected(){super.onListenerConnected();connected=new WeakReference<>(this);}
+    @Override public void onListenerDisconnected(){if(connected.get()==this)connected=new WeakReference<>(null);super.onListenerDisconnected();}
+    @Override public void onDestroy(){if(connected.get()==this)connected=new WeakReference<>(null);super.onDestroy();}
+    private String source(StatusBarNotification sbn){
+        if(sbn==null)return "";
+        String pkg=sbn.getPackageName(),sms=Telephony.Sms.getDefaultSmsPackage(this);
+        if(pkg.equals("com.whatsapp")||pkg.equals("com.whatsapp.w4b"))return "WhatsApp";
+        return pkg.equals(sms)?"SMS":"";
+    }
+    private List<String> content(StatusBarNotification sbn){
+        if(sbn==null||sbn.getNotification()==null)return Collections.emptyList();
+        Bundle extras=sbn.getNotification().extras;
+        if(extras==null)return Collections.emptyList();
+        List<String> words=new ArrayList<>();
+        for(String k:new String[]{Notification.EXTRA_BIG_TEXT,Notification.EXTRA_TEXT}){
+            CharSequence v=extras.getCharSequence(k);if(v!=null&&!v.toString().trim().isEmpty())words.add(v.toString());
+        }
+        try{
+            android.os.Parcelable[] messages=extras.getParcelableArray(Notification.EXTRA_MESSAGES);
+            if(messages!=null)for(android.os.Parcelable item:messages)if(item instanceof Bundle){
+                CharSequence v=((Bundle)item).getCharSequence("text");if(v!=null&&!v.toString().trim().isEmpty())words.add(v.toString());
+            }
+        }catch(Exception ignored){}
+        CharSequence[] lines=extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+        if(lines!=null)for(CharSequence line:lines)if(line!=null&&!line.toString().trim().isEmpty())words.add(line.toString());
+        return words;
+    }
+    static Scan scan(){
+        GuardianService service=connected.get();
+        if(service==null)return new Scan(false,0,0);
+        try{
+            StatusBarNotification[] notifications=service.getActiveNotifications();
+            if(notifications==null)return new Scan(false,0,0);
+            int checked=0,suspected=0;
+            for(StatusBarNotification n:notifications){
+                if(service.source(n).isEmpty()||n.getNotification()==null||(n.getNotification().flags&Notification.FLAG_GROUP_SUMMARY)!=0)continue;
+                List<String> text=service.content(n);
+                if(text.isEmpty())continue;
+                checked++;
+                if(text.stream().anyMatch(SafetyRules::suspected))suspected++;
+            }
+            return new Scan(true,checked,suspected);
+        }catch(Exception ignored){return new Scan(false,0,0);}
+    }
     @Override public void onNotificationPosted(StatusBarNotification sbn){
-        if(sbn==null)return;
-        String pkg=sbn.getPackageName();
-        String sms=Telephony.Sms.getDefaultSmsPackage(this);
-        boolean supported=pkg.equals("com.whatsapp")||pkg.equals("com.whatsapp.w4b")||pkg.equals(sms);
-        if(!supported)return;
+        String source=source(sbn);
+        if(source.isEmpty()||sbn.getNotification()==null)return;
+        if((sbn.getNotification().flags&Notification.FLAG_GROUP_SUMMARY)!=0)return;
         LocalData data=new LocalData(this);
         if(!data.flag("guardian_enabled",false))return;
-        Notification notification=sbn.getNotification();
-        if(notification==null||notification.extras==null)return;
-        Bundle extras=notification.extras;
-        CharSequence value=extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
-        if(value==null)value=extras.getCharSequence(Notification.EXTRA_TEXT);
-        if(value==null||!SafetyRules.suspected(value.toString()))return;
-        data.set("pending_alert",Long.toString(System.currentTimeMillis()));
-        data.set("alert_source",pkg.startsWith("com.whatsapp")?"WhatsApp":"SMS");
-        data.log("safety","suspected scam warning",data.get("alert_source",""));
+        List<String> messages=content(sbn);
+        if(!messages.stream().anyMatch(SafetyRules::suspected))return;
+        data.set("pending_alert",Long.toString(System.currentTimeMillis()));data.set("alert_source",source);
+        data.log("safety","suspected scam warning",source);
         String lang=data.language();
         String title=lang.equals("te")?"జాగ్రత్త!":lang.equals("hi")?"सावधान!":"Safety warning";
         String message=lang.equals("te")?"మెసేజ్ మోసం కావొచ్చు. లింక్ నొక్కకండి.":lang.equals("hi")?"मैसेज संदिग्ध है। लिंक मत दबाइए।":"Suspicious message. Do not open links.";

@@ -111,6 +111,38 @@ public class RouterSelfTest {
     check(VoiceRouter.finalCommand(List.of("Call Chinna."),null,github,contacts).target.equals("chinna"),"completed voice input triggers call");
     check(VoiceRouter.finalCommand(Collections.emptyList(),null,github,contacts).kind==VoiceRouter.Kind.UNKNOWN,"empty listening session performs nothing");
     check(VoiceRouter.finalCommand(List.of("stop"),null,github,contacts).kind==VoiceRouter.Kind.STOP,"voice cancellation");
+    check(VoiceRouter.parse("set an alarm at 12:00",apps,contacts).target.equals("12:00"),"user alarm phrase");
+    check(VoiceRouter.parse("Set an alarm at twelve o'clock",apps,contacts).target.equals("12:00"),"English spoken hour");
+    check(VoiceRouter.parse("set alarm at 6 30 pm",apps,contacts).target.equals("18:30"),"PM alarm");
+    check(VoiceRouter.parse("set alarm at 12 am",apps,contacts).target.equals("00:00"),"midnight alarm");
+    check(VoiceRouter.parse("ఉదయం ఆరు గంటలకు అలారం పెట్టు",apps,contacts).target.equals("06:00"),"Telugu morning alarm");
+    check(VoiceRouter.parse("रात नौ बजे अलार्म लगाओ",apps,contacts).target.equals("21:00"),"Hindi night alarm");
+    check(VoiceRouter.parse("set alarm at 12:99",apps,contacts).kind==VoiceRouter.Kind.ALARM_TIME_NEEDED,"invalid time never guessed");
+    check(VoiceRouter.parse("set an alarm",apps,contacts).kind==VoiceRouter.Kind.ALARM_TIME_NEEDED,"missing time asks once");
+    check(VoiceRouter.finalCommand(List.of("set alarm at 12:00","set alarm"),null,apps,contacts).target.equals("12:00"),"clear alarm not blocked by incomplete alternate");
+    check(VoiceRouter.finalCommand(List.of("set alarm at 12:00","set alarm at 2:00"),null,apps,contacts).kind==VoiceRouter.Kind.AMBIGUOUS,"different alarm times blocked");
+    check(VoiceRouter.parse("check whether any fake messages are there or not",apps,contacts).kind==VoiceRouter.Kind.SCAN_MESSAGES,"user fake message phrase");
+    check(VoiceRouter.parse("ఫేక్ మెసేజెస్ ఉన్నాయా చూడు",apps,contacts).kind==VoiceRouter.Kind.SCAN_MESSAGES,"Telugu scam check");
+    check(VoiceRouter.parse("फर्जी मैसेज हैं क्या चेक करो",apps,contacts).kind==VoiceRouter.Kind.SCAN_MESSAGES,"Hindi scam check");
+    check(VoiceRouter.parse("do not check fake messages",apps,contacts).kind==VoiceRouter.Kind.STOP,"negated scam check");
+    check(VoiceRouter.parse("set timer for five minutes",apps,contacts).target.equals("300"),"spoken duration");
+    check(VoiceRouter.parse("set timer for 1 hour 5 minutes",apps,contacts).target.equals("3900"),"compound duration");
+    check(VoiceRouter.parse("ఐదు నిమిషాల టైమర్ పెట్టు",apps,contacts).target.equals("300"),"Telugu timer");
+    check(VoiceRouter.parse("पाँच मिनट का टाइमर लगाओ",apps,contacts).target.equals("300"),"Hindi timer");
+    check(VoiceRouter.parse("what time is it",apps,contacts).kind==VoiceRouter.Kind.TELL_TIME,"time");
+    check(VoiceRouter.parse("what is the battery percentage",apps,contacts).kind==VoiceRouter.Kind.BATTERY,"battery");
+    check(VoiceRouter.parse("turn on flashlight",apps,contacts).target.equals("on"),"torch on");
+    check(VoiceRouter.parse("turn off flashlight",apps,contacts).target.equals("off"),"torch off");
+    check(VoiceRouter.parse("increase volume",apps,contacts).target.equals("up"),"volume");
+    check(VoiceRouter.parse("open wifi settings",apps,contacts).kind==VoiceRouter.Kind.WIFI_SETTINGS,"Wi-Fi settings");
+    check(VoiceRouter.parse("show alarm",apps,contacts).kind==VoiceRouter.Kind.SHOW_ALARMS,"show alarm");
+    check(VoiceRouter.parse("show messages",apps,contacts).kind==VoiceRouter.Kind.SHOW_MESSAGES,"messages");
+    check(VoiceRouter.parse("show missed calls",apps,contacts).kind==VoiceRouter.Kind.SHOW_CALLS,"call history");
+    VoiceRouter.Command sms=VoiceRouter.parse("Send a message to Chinna saying I am home",apps,contacts);
+    check(sms.kind==VoiceRouter.Kind.SMS_DRAFT&&sms.target.equals("chinna")&&sms.message.equals("I am home"),"SMS draft spoken body");
+    VoiceRouter.Command wa=VoiceRouter.parse("Send a WhatsApp message to Chinna saying Please call me",apps,contacts);
+    check(wa.kind==VoiceRouter.Kind.WHATSAPP_DRAFT&&wa.message.equals("Please call me"),"WhatsApp draft body not call action");
+    check(VoiceRouter.parse("Do not send a message to Chinna saying I am home",apps,contacts).kind==VoiceRouter.Kind.STOP,"negated message does not draft");
     System.out.println(count+" checks passed");
   }
 }

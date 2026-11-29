@@ -23,7 +23,7 @@ import java.util.*;
 
 public final class MainActivity extends Activity {
     private static final int GREEN=0xff14392E, CREAM=0xffFFF7E4, GOLD=0xffFFD990, MUTED=0xffC4DCD0, RED=0xff912F32;
-    private static final int MIC=11,CALL=12,NOTIFY=13,RECORD_MIC=15,CONTACTS_PERMISSION=16;
+    private static final int MIC=11,CALL=12,NOTIFY=13,RECORD_MIC=15,CONTACTS_PERMISSION=16,TORCH_PERMISSION=17;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private LocalData data;
     private final PhoneDirectory phoneDirectory=new PhoneDirectory();
@@ -50,7 +50,10 @@ public final class MainActivity extends Activity {
     private static final long INITIAL_LISTEN_MS=15000, SPEECH_LIMIT_MS=45000;
     private long listeningStarted=0,callRequestedAt=0,echoGuardUntil=0;
     private String recentSpoken="";
-    private boolean requestingCall=false,recordPermissionPending=false,greeted=false;
+    private boolean requestingCall=false,recordPermissionPending=false,greeted=false,requestingTorch=false;
+    private String pendingTorch="";
+    private VoiceRouter.Kind pendingParameter=null;
+    private boolean waitingForNotificationAccess=false;
     private String callPermissionTarget="";
     private Runnable recognitionRestart;
     private Runnable silenceTimer,ttsAfter;
@@ -146,7 +149,7 @@ public final class MainActivity extends Activity {
         orb.setOnClickListener(v->onOrb());
         heard=text("",15,MUTED,false);heard.setMaxLines(3);add(root,heard,-2);
         diagnostic=text("",13,MUTED,false);diagnostic.setMaxLines(3);add(root,diagnostic,-2);
-        TextView hint=text(l("పై కుడివైపు సెట్టింగ్స్","ऊपर दाईं ओर सेटिंग्स","Settings at the top right")+"  ·  v1.8",12,MUTED,false);
+        TextView hint=text(l("పై కుడివైపు సెట్టింగ్స్","ऊपर दाईं ओर सेटिंग्स","Settings at the top right")+"  ·  v1.9",12,MUTED,false);
         add(root,hint,-2);
     }
     private void screen(String title,String body,String instructions){
@@ -165,7 +168,7 @@ public final class MainActivity extends Activity {
     }
     private void status(String value){lastStatus=value;if(diagnostic!=null&&!settings)diagnostic.setText(value);}
     private void home(boolean clearTranscript){
-        cancelRecognition();stopSpeech();page="home";recognitionAttempts=0;listeningStarted=0;contactRetry=false;clarifyingCall=false;clarificationAttempts=0;
+        cancelRecognition();stopSpeech();page="home";recognitionAttempts=0;listeningStarted=0;contactRetry=false;clarifyingCall=false;clarificationAttempts=0;pendingParameter=null;
         if(clearTranscript){lastHeard="";lastStatus="";}
         if(settings)return;
         String name=data.elder();
@@ -178,11 +181,11 @@ public final class MainActivity extends Activity {
         if(settings)return;
         if(recorder!=null){finishRecording(true);return;}
         if(recordingStarting){cancelRecordStart();home(false);return;}
-        if(requestingCall||requestingContacts||requestingMic)return;
+        if(requestingCall||requestingContacts||requestingMic||requestingTorch)return;
         if(speaking){interruptSpeech();return;}
         if(page.equals("action"))home(false);
         if(listening){cancelRecognition();home(false);return;}
-        page="listen";lastHeard="";lastStatus="";clarifyingCall=false;contactRetry=false;clarificationAttempts=0;
+        page="listen";lastHeard="";lastStatus="";clarifyingCall=false;contactRetry=false;clarificationAttempts=0;pendingParameter=null;
         listeningStarted=0;recognitionAttempts=0;
         screen(l("చెప్పండి","जी, बताइए","I'm listening"),l("ఏం చేయమంటారు?","क्या कर दूँ?","What would you like me to do?"),"");
         startRecognition();
@@ -455,7 +458,7 @@ public final class MainActivity extends Activity {
             page="listen";
             screen(prompt,"","");
             speak(prompt,()->{if(foreground&&!settings&&page.equals("listen"))startRecognition();},true);
-        }else speak(prompt,null,true);
+        }else feedback(l("స్పష్టంగా అర్థం కాలేదు. ఏ పని చేయలేదు.","बात साफ़ नहीं समझ आई। कोई काम नहीं किया।","I could not identify the command. No action was taken."));
     }
     private void greetIfIdle(){
         if(greeted||!ttsReady||!foreground||settings||!page.equals("home")||listening||speaking||recorder!=null)return;
@@ -561,6 +564,22 @@ public final class MainActivity extends Activity {
             page="contact_loading";status(l("ఒక్క క్షణం…","एक पल…","Checking contacts…"));
             refreshContacts(()->{if(foreground&&!settings&&page.equals("contact_loading"))handleResults(nonempty,confidence);});return;
         }
+        if(pendingParameter!=null){
+            VoiceRouter.Kind kind=pendingParameter;pendingParameter=null;
+            if(VoiceRouter.parse(lastHeard,Collections.emptyList(),Collections.emptyList()).kind==VoiceRouter.Kind.STOP){quietHome();return;}
+            String target=kind==VoiceRouter.Kind.SET_ALARM?EverydayCommands.time(lastHeard):Integer.toString(EverydayCommands.duration(lastHeard));
+            if(!target.isEmpty()&&!target.equals("0")){
+                // Ask once; reject conflicting recognition candidates.
+                for(String alternative:nonempty){
+                    String other=kind==VoiceRouter.Kind.SET_ALARM?EverydayCommands.time(alternative):Integer.toString(EverydayCommands.duration(alternative));
+                    if(!other.isEmpty()&&!other.equals("0")&&!other.equals(target)){
+                        feedback(l("సమయం స్పష్టంగా లేదు. అలారం పెట్టలేదు.","समय साफ़ नहीं है। अलार्म नहीं लगाया।","The time was unclear. Nothing was scheduled."));return;
+                    }
+                }
+                execute(new VoiceRouter.Command(kind,target));return;
+            }
+            feedback(l("సమయం అర్థం కాలేదు. ఏమీ పెట్టలేదు.","समय समझ नहीं आया। कुछ नहीं लगाया।","I did not get the time. Nothing was scheduled."));return;
+        }
         List<VoiceRouter.Item> contacts=contactItems();
         VoiceRouter.Command command=clarifyingCall?VoiceRouter.contactByName(nonempty,confidence,contacts):VoiceRouter.finalCommand(nonempty,confidence,apps,contacts);
         if(clarifyingCall)clarifyingCall=false;
@@ -581,11 +600,9 @@ public final class MainActivity extends Activity {
             screen(prompt,"","");speak(prompt,()->{if(foreground&&!settings){page="clarify";startRecognition();}},true);return;
         }
         if(command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS){
-            if(command.kind==VoiceRouter.Kind.UNKNOWN&&VoiceRouter.isOpenRequest(lastHeard)){retry(l("ఆ యాప్ పేరు ఇంకోసారి చెప్పండి.","ऐप का नाम फिर बताइए।","Say the app name once more."));return;}
-            retry(command.kind==VoiceRouter.Kind.AMBIGUOUS?
-                l("ఒక్కరి పేరు చెప్పండి.","एक नाम बोलिए।","Say one name."):
-                l("ఇంకోసారి చెప్పండి.","एक बार फिर बोलिए।","Say it once more."));
-            return;
+            if(command.kind==VoiceRouter.Kind.UNKNOWN&&VoiceRouter.isOpenRequest(lastHeard)){feedback(l("ఆ యాప్ ఈ ఫోన్లో కనిపించట్లేదు.","वह ऐप इस फ़ोन में नहीं मिला।","I could not find that app."));return;}
+            if(command.kind==VoiceRouter.Kind.AMBIGUOUS){retry(l("ఏ ఒక్క పని చేయాలో చెప్పండి.","एक काम बताइए।","Tell me just one action."));return;}
+            feedback(l("ఈ పని ఇంకా చేయలేను.","ये काम अभी नहीं कर पाती।","I cannot do that task yet."));return;
         }
         switch(command.kind){
             case START: page="listen";speak(l("చెప్పండి.","जी, बोलिए।","Go ahead."),this::startRecognition,true);break;
@@ -593,7 +610,11 @@ public final class MainActivity extends Activity {
             case REPLAY: if(!lastPrompt.isEmpty())speak(lastPrompt,null,false);else home(false);break;
             case STOP_RECORD:feedback(l("ఇప్పుడు రికార్డింగ్ లేదు.","अभी रिकॉर्डिंग नहीं हो रही है।","There is no active recording."));break;
             case PLAY_RECORDINGS:announceAction(l("రికార్డింగ్స్ చూపిస్తున్నా.","रिकॉर्डिंग दिखा रही हूँ।","Opening your recordings."),this::showRecordings);break;
-            case OPEN:case CALL:case RECORD:case MEDICINE:case FAMILY_ALERT:execute(command);break;
+            case OPEN:case CALL:case RECORD:case MEDICINE:case FAMILY_ALERT:
+            case SCAN_MESSAGES:case SET_ALARM:case ALARM_TIME_NEEDED:case SET_TIMER:case TIMER_DURATION_NEEDED:
+            case SHOW_ALARMS:case SHOW_TIMERS:case TELL_TIME:case TELL_DATE:case BATTERY:
+            case FLASHLIGHT:case VOLUME:case WIFI_SETTINGS:case BLUETOOTH_SETTINGS:case INTERNET_SETTINGS:
+            case CAMERA:case SHOW_MESSAGES:case SHOW_CALLS:case SHOW_SETTINGS:case SHOW_HISTORY:case SMS_DRAFT:case WHATSAPP_DRAFT:execute(command);break;
             default:home(false);break;
         }
     }
@@ -604,8 +625,155 @@ public final class MainActivity extends Activity {
             case RECORD: startRecording();break;
             case MEDICINE: saveDose(c);break;
             case FAMILY_ALERT:announceAction(l("ఇంట్లో వాళ్లకి మెసేజ్ సిద్ధం చేస్తున్నా.","घर वालों के लिए मैसेज बना रही हूँ।","Preparing a family message."),()->{home(false);composeFamily(data.familyTarget(),l("సన్నిధి: ఈ మెసేజ్ ఒకసారి చూసి చెప్పండి.","सन्निधि: ज़रा इस मैसेज को देख लीजिए।","Sannidhi: Please check a suspicious message."));});break;
-            default:home(false);
+            case SMS_DRAFT:case WHATSAPP_DRAFT:prepareMessage(c);break;
+            case SCAN_MESSAGES: scanMessages(true);break;
+            case SET_ALARM: setAlarm(c.target);break;
+            case SET_TIMER: setTimer(c.target);break;
+            case ALARM_TIME_NEEDED: askParameter(VoiceRouter.Kind.SET_ALARM,l("ఎన్ని గంటలకు అలారం పెట్టాలి? సమయం చెప్పండి.","कितने बजे अलार्म लगाऊँ? समय बताइए।","What time should I set the alarm?"));break;
+            case TIMER_DURATION_NEEDED: askParameter(VoiceRouter.Kind.SET_TIMER,l("ఎన్ని నిమిషాలకు టైమర్ పెట్టాలి?","कितने मिनट का टाइमर लगाऊँ?","How many minutes for the timer?"));break;
+            case SHOW_ALARMS: openPhoneAction(new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),l("అలారాలు చూపిస్తున్నా.","अलार्म दिखा रही हूँ।","Opening alarms."),"alarms");break;
+            case SHOW_TIMERS: openPhoneAction(new Intent(android.provider.AlarmClock.ACTION_SHOW_TIMERS),l("టైమర్లు చూపిస్తున్నా.","टाइमर दिखा रही हूँ।","Opening timers."),"timers");break;
+            case TELL_TIME:{
+                String now=new SimpleDateFormat("h:mm a",Locale.forLanguageTag(data.locale())).format(new Date());
+                feedback(l("ఇప్పుడు "+now+".","अभी "+now+" बजे हैं।","It is "+now+"."));break;
+            }
+            case TELL_DATE:{
+                String date=new SimpleDateFormat("EEEE, d MMMM yyyy",Locale.forLanguageTag(data.locale())).format(new Date());
+                feedback(l("ఈ రోజు "+date+".","आज "+date+" है।","Today is "+date+"."));break;
+            }
+            case BATTERY:{
+                BatteryManager bm=getSystemService(BatteryManager.class);int level=bm==null?-1:bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+                if(level<0||level>100)feedback(l("బ్యాటరీ వివరాలు కనిపించట్లేదు.","बैटरी की जानकारी नहीं मिली।","Battery information is unavailable."));
+                else feedback(l("బ్యాటరీ "+level+" శాతం ఉంది.","बैटरी "+level+" प्रतिशत है।","Battery is at "+level+" percent."));break;
+            }
+            case FLASHLIGHT: setTorch(c.target);break;
+            case VOLUME: changeVolume(c.target);break;
+            case WIFI_SETTINGS:openPhoneAction(new Intent(Settings.ACTION_WIFI_SETTINGS),l("వైఫై సెట్టింగ్స్ తెరుస్తున్నా.","वाईफ़ाई सेटिंग खोल रही हूँ।","Opening Wi-Fi settings."),"Wi-Fi");break;
+            case BLUETOOTH_SETTINGS:openPhoneAction(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS),l("బ్లూటూత్ సెట్టింగ్స్ తెరుస్తున్నా.","ब्लूटूथ सेटिंग खोल रही हूँ।","Opening Bluetooth settings."),"Bluetooth");break;
+            case INTERNET_SETTINGS:openPhoneAction(new Intent(Settings.ACTION_WIRELESS_SETTINGS),l("ఇంటర్నెట్ సెట్టింగ్స్ తెరుస్తున్నా.","इंटरनेट सेटिंग खोल रही हूँ।","Opening internet settings."),"internet");break;
+            case CAMERA:openPhoneAction(new Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),l("కెమెరా ఓపెన్ చేస్తున్నా.","कैमरा खोल रही हूँ।","Opening camera."),"camera");break;
+            case SHOW_MESSAGES:openMessages();break;
+            case SHOW_CALLS:openPhoneAction(new Intent(Intent.ACTION_VIEW,android.provider.CallLog.Calls.CONTENT_URI),l("కాల్ హిస్టరీ చూపిస్తున్నా.","कॉल हिस्ट्री खोल रही हूँ।","Opening call history."),"call history");break;
+            case SHOW_SETTINGS:announceAction(l("సెట్టింగ్స్ తెరుస్తున్నా.","सेटिंग खोल रही हूँ।","Opening settings."),this::showSettings);break;
+            case SHOW_HISTORY:announceAction(l("మీ పనుల వివరాలు చూపిస్తున్నా.","आपकी गतिविधियाँ दिखा रही हूँ।","Showing activity history."),()->showHistory(false));break;
+            default:home(false);break;
         }
+    }
+    private void prepareMessage(VoiceRouter.Command c){
+        String number=contactNumber(c.target);
+        if(number.isEmpty()){feedback(l("ఆ నంబర్ సెట్టింగ్స్‌లో పెట్టండి.","उसका नंबर सेटिंग में जोड़िए।","Add that contact's phone number in Settings."));return;}
+        String name=contactName(c.target);
+        String words=l(name+"కి మెసేజ్ సిద్ధం చేస్తున్నా.",name+" के लिए मैसेज बना रही हूँ।","Preparing a message for "+name+".");
+        if(c.kind==VoiceRouter.Kind.WHATSAPP_DRAFT){
+            announceAction(words,()->{home(false);composeFamily(c.target,c.message);});return;
+        }
+        Intent intent=new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",number,null));intent.putExtra("sms_body",c.message);
+        announceAction(words,()->{
+            home(false);
+            try{startActivity(intent);data.log("messages","SMS draft opened",name);status(l("మెసేజ్ సిద్ధంగా ఉంది. పంపడానికి సెండ్ నొక్కండి.","मैसेज तैयार है। भेजने के लिए सेंड दबाइए।","Message draft is ready. Tap Send in Messages."));}
+            catch(Exception e){feedback(l("మెసేజ్ యాప్ తెరవలేకపోయా.","मैसेज ऐप नहीं खोल पाई।","Could not open the messaging app."));}
+        });
+    }
+    private void askParameter(VoiceRouter.Kind kind,String prompt){
+        home(false);pendingParameter=kind;page="clarify";clarificationAttempts=1;
+        screen(prompt,"","");speak(prompt,()->{if(foreground&&!settings&&pendingParameter==kind)startRecognition();},true);
+    }
+    private void openPhoneAction(Intent intent,String words,String label){
+        announceAction(words,()->{
+            home(false);
+            try{startActivity(intent);data.log("phone","opened",label);}
+            catch(Exception e){feedback(l("ఈ ఫోన్లో ఆ పని అందుబాటులో లేదు.","इस फ़ोन में यह सुविधा नहीं मिली।","This phone does not support that action."));}
+        });
+    }
+    private void setAlarm(String clockTime){
+        try{
+            String[] parts=clockTime.split(":");int hour=Integer.parseInt(parts[0]),minute=Integer.parseInt(parts[1]);
+            if(hour<0||hour>23||minute<0||minute>59)throw new IllegalArgumentException();
+            Intent intent=new Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+                .putExtra(android.provider.AlarmClock.EXTRA_HOUR,hour).putExtra(android.provider.AlarmClock.EXTRA_MINUTES,minute)
+                .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE,"Sannidhi").putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI,true);
+            String time=String.format(Locale.ROOT,"%02d:%02d",hour,minute);
+            announceAction(l(time+"కి అలారం పెడుతున్నా.",time+" बजे का अलार्म लगा रही हूँ।","Setting an alarm for "+time+"."),()->{
+                home(false);
+                try{startActivity(intent);data.log("alarm","alarm request",time);status(l("అలారం కోసం క్లాక్ యాప్‌కి చెప్పాను.","क्लॉक ऐप को अलार्म लगाने को कहा है।","Alarm request sent to Clock."));}
+                catch(Exception e){feedback(l("అలారం పెట్టే యాప్ దొరకలేదు.","अलार्म लगाने वाला ऐप नहीं मिला।","There is no compatible Clock app."));}
+            });
+        }catch(Exception e){feedback(l("సమయం సరిగా లేదు.","समय सही नहीं है।","That alarm time is invalid."));}
+    }
+    private void setTimer(String duration){
+        try{
+            int seconds=Integer.parseInt(duration);if(seconds<1||seconds>86400)throw new IllegalArgumentException();
+            Intent intent=new Intent(android.provider.AlarmClock.ACTION_SET_TIMER).putExtra(android.provider.AlarmClock.EXTRA_LENGTH,seconds)
+                .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE,"Sannidhi").putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI,true);
+            String label=(seconds%60==0)?(seconds/60)+" min":seconds+" sec";
+            announceAction(l(label+" టైమర్ పెడుతున్నా.",label+" का टाइमर लगा रही हूँ।","Starting a "+label+" timer."),()->{
+                home(false);try{startActivity(intent);data.log("alarm","timer request",label);}
+                catch(Exception e){feedback(l("టైమర్ పెట్టే యాప్ లేదు.","टाइमर वाला ऐप नहीं मिला।","No compatible timer app found."));}
+            });
+        }catch(Exception e){feedback(l("టైమర్ సమయం సరిగా లేదు.","टाइमर का समय सही नहीं है।","That timer duration is invalid."));}
+    }
+    private void scanMessages(boolean promptPermission){
+        GuardianService.Scan scan=GuardianService.scan();
+        if(!scan.available){
+            if(promptPermission){
+                // The user chooses to grant access in Android; no silent permission changes.
+                announceAction(l("మెసేజెస్ చెక్ చేయడానికి నోటిఫికేషన్ పర్మిషన్ కావాలి.","मैसेज जाँचने के लिए नोटिफ़िकेशन की अनुमति चाहिए।","Message checking needs notification access."),()->{
+                    home(false);waitingForNotificationAccess=true;
+                    try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
+                    catch(Exception e){waitingForNotificationAccess=false;feedback(l("సెట్టింగ్స్‌లో నోటిఫికేషన్స్ అనుమతి ఇవ్వండి.","सेटिंग में नोटिफ़िकेशन की अनुमति दें।","Enable notification access in Settings."));}
+                });
+            }else feedback(l("మెసేజెస్ ఇంకా చూడలేకపోతున్నా. నోటిఫికేషన్ అనుమతి చూడండి.","अभी मैसेज नहीं देख पा रही। नोटिफ़िकेशन की अनुमति देखें।","Message access is not available yet."));
+            return;
+        }
+        int previous=0;org.json.JSONArray events=data.events();long cutoff=System.currentTimeMillis()-86400000L;
+        for(int i=0;i<events.length();i++){org.json.JSONObject row=events.optJSONObject(i);if(row!=null&&row.optLong("time")>=cutoff&&row.optString("category").equals("safety")&&row.optString("event").equals("suspected scam warning"))previous++;}
+        data.log("safety","manual safety scan",scan.checked+" checked · "+scan.suspected+" suspected");
+        if(scan.suspected>0){
+            home(false);page="alert";
+            String title=l("జాగ్రత్త! "+scan.suspected+" అనుమానాస్పద మెసేజెస్.","सावधान! "+scan.suspected+" संदिग्ध मैसेज।","Careful! "+scan.suspected+" suspicious notifications.");
+            String words=l("లింకులు నొక్కకండి. ఇంట్లో వాళ్లకి చెప్పండి.","लिंक मत दबाइए। घर वालों को बताइए।","Do not open links. Ask your family.");
+            data.set("pending_alert","");screen(title,words,l("ఇంట్లో వాళ్లకి చెప్పు","घर वालों को बता दो","Tell family"));speak(title+" "+words,null,true);
+        }else if(previous>0)feedback(l("ఇప్పుడు కొత్త అనుమానాస్పద మెసేజెస్ కనిపించలేదు. గత రోజు హెచ్చరికలు ఉన్నాయి. సెట్టింగ్స్‌లో చూడండి.","अभी कोई संदिग्ध मैसेज नहीं दिखा। पिछले 24 घंटों में चेतावनी आई थी। सेटिंग में देखें।","No suspicious current notifications found. There were warnings in the last 24 hours; see Messages in Settings."));
+        else if(scan.checked==0)feedback(l("ఇప్పుడు చూడడానికి మెసేజ్ నోటిఫికేషన్స్ లేవు. పాత మెసేజెస్ చూడలేదు.","अभी जाँचने के लिए मैसेज नोटिफ़िकेशन नहीं हैं। पुराने मैसेज नहीं देखे।","No current message notifications to check. Older messages weren't scanned."));
+        else feedback(l("ఇప్పుడు కనిపించిన "+scan.checked+" మెసేజెస్‌లో మోసం లక్షణాలు కనిపించలేదు. జాగ్రత్తగా ఉండండి.","अभी दिखे "+scan.checked+" मैसेज में धोखे के संकेत नहीं मिले। सावधान रहें।","No scam indicators found in the "+scan.checked+" visible notifications. Stay cautious."));
+    }
+    private void setTorch(String target){
+        if(!target.equals("on")&&!target.equals("off"))return;
+        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
+            requestingTorch=true;pendingTorch=target;page="torch_permission";requestPermissions(new String[]{Manifest.permission.CAMERA},TORCH_PERMISSION);return;
+        }
+        try{
+            android.hardware.camera2.CameraManager manager=getSystemService(android.hardware.camera2.CameraManager.class);
+            if(manager==null)throw new IllegalStateException();
+            String chosen=null;
+            for(String id:manager.getCameraIdList()){
+                android.hardware.camera2.CameraCharacteristics ch=manager.getCameraCharacteristics(id);
+                if(Boolean.TRUE.equals(ch.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE))){
+                    if(chosen==null)chosen=id;
+                    if(Objects.equals(ch.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING),android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK)){chosen=id;break;}
+                }
+            }
+            if(chosen==null)throw new IllegalStateException();
+            boolean on=target.equals("on");manager.setTorchMode(chosen,on);data.log("phone","flashlight",target);
+            feedback(on?l("లైట్ ఆన్ చేశా.","टॉर्च चालू हो गई।","Flashlight is on."):l("లైట్ ఆఫ్ చేశా.","टॉर्च बंद हो गई।","Flashlight is off."));
+        }catch(Exception e){feedback(l("లైట్ ఆన్ లేదా ఆఫ్ చేయడం కుదరలేదు.","टॉर्च बदल नहीं पाई।","Could not change the flashlight."));}
+    }
+    private void changeVolume(String target){
+        try{
+            AudioManager audio=getSystemService(AudioManager.class);if(audio==null)throw new IllegalStateException();
+            boolean up=target.equals("up");
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,up?AudioManager.ADJUST_RAISE:AudioManager.ADJUST_LOWER,AudioManager.FLAG_SHOW_UI);
+            data.log("phone","media volume",target);
+            feedback(up?l("వాల్యూమ్ పెంచా.","आवाज़ बढ़ा दी।","Volume increased."):l("వాల్యూమ్ తగ్గించా.","आवाज़ कम कर दी।","Volume decreased."));
+        }catch(Exception e){feedback(l("వాల్యూమ్ మార్చలేకపోయా.","आवाज़ बदल नहीं पाई।","Could not change volume."));}
+    }
+    private void openMessages(){
+        try{
+            String pkg=android.provider.Telephony.Sms.getDefaultSmsPackage(this);
+            Intent launch=pkg==null?null:getPackageManager().getLaunchIntentForPackage(pkg);
+            if(launch==null)launch=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING);
+            openPhoneAction(launch,l("మెసేజెస్ తెరుస్తున్నా.","मैसेज खोल रही हूँ।","Opening messages."),"messages");
+        }catch(Exception e){feedback(l("మెసేజెస్ తెరవలేకపోయా.","मैसेज नहीं खोल पाई।","Could not open messages."));}
     }
     private void openInstalled(String pack){
         refreshApps();VoiceRouter.Item app=appFor(pack);PackageManager pm=getPackageManager();
@@ -981,6 +1149,10 @@ public final class MainActivity extends Activity {
                 });
             }else if(callContext&&foreground){feedback(l("కాంటాక్ట్స్ పర్మిషన్ ఇవ్వాలి.","कॉन्टैक्ट्स की अनुमति चाहिए।","Contact permission is needed."));}
             else Toast.makeText(this,"Contacts permission was not granted.",Toast.LENGTH_SHORT).show();
+        }else if(code==TORCH_PERMISSION){
+            requestingTorch=false;String target=pendingTorch;pendingTorch="";
+            if(allowed)ui.postDelayed(()->{if(foreground&&!settings&&page.equals("torch_permission"))setTorch(target);},300);
+            else if(foreground)feedback(l("లైట్ కోసం కెమెరా పర్మిషన్ కావాలి.","टॉर्च के लिए कैमरा अनुमति चाहिए।","Flashlight needs camera permission."));
         }else if(code==RECORD_MIC){
             recordPermissionPending=false;
             if(allowed)ui.postDelayed(()->{if(foreground&&!settings&&page.equals("record_permission"))startRecording();},300);
@@ -1002,6 +1174,9 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();foreground=true;refreshApps();if(hasContactsPermission())refreshContacts(null);else{phoneDirectory.clear();contactsLoaded=false;}
         if(recorder!=null){showRecordingScreen();return;}
+        if(waitingForNotificationAccess){
+            waitingForNotificationAccess=false;ui.postDelayed(()->{if(foreground&&!settings&&page.equals("home"))scanMessages(false);},1000);return;
+        }
         greetIfIdle();
         if(!settings&&recorder==null&&!requestingMic&&!requestingCall)checkAlerts();
     }
@@ -1010,7 +1185,7 @@ public final class MainActivity extends Activity {
         if(recordingStarting)cancelRecordStart();
         // Pausing during a permission prompt or transient overlay is not
         // the same as leaving the visible recorder.
-        if(recorder==null&&!settings&&!requestingMic&&!requestingCall&&!recordPermissionPending&&!requestingContacts)home(false);
+        if(recorder==null&&!settings&&!requestingMic&&!requestingCall&&!recordPermissionPending&&!requestingContacts&&!requestingTorch)home(false);
     }
     @Override protected void onStop(){
         super.onStop();if(recorder!=null)finishRecording(true);

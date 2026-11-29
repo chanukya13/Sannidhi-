@@ -121,6 +121,42 @@ Native Android recognition is still dependent on the installed speech
 service and language models. No Wispr API key is claimed.
 The home microphone never opens a text input or Flow Bubble.
 
+## v1.9 everyday phone commands
+
+| Say | Expected action |
+|---|---|
+| Set an alarm at 12:00 | Requests an alarm at 12 noon via Android Clock |
+| Set alarm at 6:30 PM | Requests an 18:30 alarm |
+| Set timer for five minutes | Requests a 300-second timer |
+| Check whether any fake messages are there or not | Scans visible SMS/WhatsApp notifications with local scam indicators |
+| What time is it / what is today's date / battery percentage | Speaks the answer |
+| Turn on / off flashlight | Changes the flash (Camera permission required once) |
+| Increase / decrease volume | Changes media volume |
+| Open Wi-Fi / Bluetooth / mobile data settings | Opens the corresponding Android settings |
+| Take a photo | Opens the camera; user controls the shutter |
+| Show messages / show missed calls | Requests the system messaging/call-history screen |
+| Send a message to Chinna saying I am home | Opens a populated SMS draft for review and Send |
+| Send a WhatsApp message to Chinna saying I am home | Opens a WhatsApp draft; never silently sends |
+| Show alarms / show activity history / open settings | Shows the respective screen |
+
+Commands work through the app's voice-only mic. Alarm and timer time
+formats support common English, Telugu and Hindi numeric phrases.
+Set-alarm/timer requests are delegated to the phone's Clock app, which
+may display its own UI. The application does not claim an alarm is
+installed unless Clock handles it; check the Clock app after testing.
+
+Manual scam checking requires Android notification access. It examines
+only currently visible SMS/WhatsApp notifications; previous local
+warnings are separately reported. It does not inspect private chat
+history or guarantee that a message is genuine. Raw message contents
+and OTPs remain unpersisted. The offline rules are heuristic and
+cannot reliably detect every scam.
+
+An unsupported, recognised command now receives a limitation message
+rather than an endless request to repeat. Missing time or an ambiguous
+name can get one targeted clarification. Recognition is still supplied
+by Android; not every phone task can be controlled directly by an app.
+
 ## What to test on the phone
 
 | What to try | Expected behavior |
