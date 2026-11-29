@@ -36,7 +36,7 @@ public final class MainActivity extends Activity {
     private final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean requestingContacts=false,contactRetry=false,clarifyingCall=false,contactsLoaded=false;
     private int clarificationAttempts=0;
-    private String lastRecognitionLocale="",lastSuccessfulSpeechLocale="",detectedSpeechLocale="";
+    private String lastRecognitionLocale="",lastSuccessfulSpeechLocale="",detectedSpeechLocale="",retryDetectedLocale="";
     private String lastRecognizerError="";
     private List<String> lastAlternatives=Collections.emptyList();
     private final Set<String> installedSpeechModels=new HashSet<>();
@@ -66,6 +66,7 @@ public final class MainActivity extends Activity {
     private Runnable recognitionRestart;
     private Runnable silenceTimer,ttsAfter;
     private String lastPrompt="",expectedUtterance="",lastHeard="",lastStatus="";
+    private String lastUnknownPhrase="";private NaturalCommands.Hint lastUnknownHint=NaturalCommands.Hint.GENERAL;private long lastUnknownAt=0;
     private String page="home";
     private List<VoiceRouter.Item> apps=new ArrayList<>();
     private MediaRecorder recorder;
@@ -113,7 +114,7 @@ public final class MainActivity extends Activity {
         lp.setMargins(0,dp(6),0,dp(6));p.addView(v,lp);
     }
     @Override public void onCreate(Bundle saved){
-        data=new LocalData(this);palette=ThemePalette.of(data.theme());
+        data=new LocalData(this);palette=ThemePalette.of(data.theme());lastSuccessfulSpeechLocale=data.get("last_successful_speech_locale","");
         if(palette.id.equals("dark"))setTheme(R.style.AppThemeDark);
         super.onCreate(saved);NativeNotifications.setup(this);
         systemChrome(palette.home,palette.lightChrome);
@@ -208,7 +209,7 @@ public final class MainActivity extends Activity {
         if(speaking){interruptSpeech();return;}
         if(page.equals("action"))home(false);
         if(listening){cancelRecognition();home(false);return;}
-        page="listen";lastHeard="";lastStatus="";clarifyingCall=false;contactRetry=false;clarificationAttempts=0;pendingParameter=null;
+        page="listen";lastHeard="";lastStatus="";retryDetectedLocale="";clarifyingCall=false;contactRetry=false;clarificationAttempts=0;pendingParameter=null;
         listeningStarted=0;recognitionAttempts=0;
         screen(l("చెప్పండి","जी, बताइए","I'm listening"),l("ఏం చేయమంటారు?","क्या कर दूँ?","What would you like me to do?"),"");
         startRecognition();
@@ -312,7 +313,7 @@ public final class MainActivity extends Activity {
         if(old!=null){try{old.cancel();old.destroy();}catch(Exception ignored){}}
     }
     private String recognitionLocale(){
-        return SpeechRecovery.alternateLocale(data.listeningLanguage(),data.locale(),clarificationAttempts>0?Math.max(2,recognitionAttempts):recognitionAttempts,bilingualReady(),lastSuccessfulSpeechLocale);
+        return SpeechRecovery.commandLocale(data.listeningLanguage(),data.locale(),clarificationAttempts>0?Math.max(2,recognitionAttempts):recognitionAttempts,bilingualReady(),lastSuccessfulSpeechLocale,retryDetectedLocale);
     }
     private boolean bilingualReady(){
         return Build.VERSION.SDK_INT>=34&&data.listeningLanguage().equals("auto")&&!data.locale().equals("en-IN")
@@ -343,15 +344,18 @@ public final class MainActivity extends Activity {
         String locale=recognitionLocale();
         lastRecognitionLocale=locale;
         input.putExtra(RecognizerIntent.EXTRA_LANGUAGE,locale);
-        if(!usingWisprService&&bilingualReady()&&recognitionAttempts<=1&&clarificationAttempts==0){
+        if(!usingWisprService&&Build.VERSION.SDK_INT>=34&&data.listeningLanguage().equals("auto")){
             input.putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION,true);
+            input.putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES,new ArrayList<>(Arrays.asList("en-IN",data.locale())));
+        }
+        if(!usingWisprService&&bilingualReady()&&recognitionAttempts<=1&&clarificationAttempts==0){
             input.putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,RecognizerIntent.LANGUAGE_SWITCH_BALANCED);
             input.putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,new ArrayList<>(Arrays.asList("en-IN",data.locale())));
         }
         input.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,8);
         if(Build.VERSION.SDK_INT>=33){
             ArrayList<String> bias=AppAliases.publicBiasWords();
-            bias.addAll(Arrays.asList("play songs","play music","play video from YouTube","YouTube Music","Zoom class","Telegram group","daily reminder","every day at","play paneer recipe","paneer recipe","recipe","cooking video","tutorial","how to make","పనీర్ రెసిపీ","వంట వీడియో","యూట్యూబ్‌లో చూపించు","पनीर रेसिपी","खाना बनाने की विधि","यूट्यूब पर दिखाओ"));
+            bias.addAll(Arrays.asList("play songs","play music","play video from YouTube","YouTube Music","Zoom class","Telegram group","daily reminder","every day at","play paneer recipe","paneer recipe","recipe","cooking video","tutorial","how to make","పనీర్ రెసిపీ","వంట వీడియో","యూట్యూబ్‌లో చూపించు","पनीर रेसिपी","खाना बनाने की विधि","यूट्यूब पर दिखाओ","show my messages","show contacts","set a reminder","take a picture","open WhatsApp","torch on","show installed apps","what time is it","daily medicine reminder","check suspicious messages","ఏం చెప్పాలి","గుర్తు పెట్టు","ఫోటో తీసుకో","मेरे मैसेज दिखाओ","याद दिलाओ"));
             if(data.flag("offline",false))try{java.util.Iterator<String> keys=new org.json.JSONObject(data.get("favorite_videos","{}")).keys();while(keys.hasNext()&&bias.size()<120)bias.add(keys.next());}catch(Exception ignored){}
             if(data.flag("offline",false)){
                 for(VoiceRouter.Item item:contactItems()){if(bias.size()>=100)break;bias.add(item.label);}
@@ -444,7 +448,7 @@ public final class MainActivity extends Activity {
                     }
                 }
                 @Override public void onLanguageDetection(Bundle results){
-                    if(valid()&&Build.VERSION.SDK_INT>=34){String detected=results.getString(SpeechRecognizer.DETECTED_LANGUAGE);if(detected!=null)detectedSpeechLocale=detected;}
+                    if(valid()&&Build.VERSION.SDK_INT>=34){String detected=results.getString(SpeechRecognizer.DETECTED_LANGUAGE);if(detected!=null){detectedSpeechLocale=detected;retryDetectedLocale=detected;}}
                 }
                 @Override public void onEvent(int type,Bundle params){}
             });
@@ -496,7 +500,7 @@ public final class MainActivity extends Activity {
             page="listen";
             screen(prompt,"","");
             speak(prompt,()->{if(foreground&&!settings&&page.equals("listen"))startRecognition();},true);
-        }else feedback(l("స్పష్టంగా అర్థం కాలేదు. ఏ పని చేయలేదు.","बात साफ़ नहीं समझ आई। कोई काम नहीं किया।","I could not identify the command. No action was taken."));
+        }else showCommandHelp(NaturalCommands.hint(lastHeard),true);
     }
     private void greetIfIdle(){
         if(greeted||!ttsReady||!foreground||settings||!page.equals("home")||listening||speaking||recorder!=null)return;
@@ -589,18 +593,23 @@ public final class MainActivity extends Activity {
     }
     private void handleResults(List<String> values,float[] confidence){
         if(!foreground||settings||recorder!=null)return;
-        ArrayList<String> nonempty=new ArrayList<>();
-        for(String value:values)if(value!=null&&!value.trim().isEmpty()&&nonempty.size()<8)nonempty.add(value);
+        ArrayList<String> nonempty=new ArrayList<>();List<Float> alignedValues=new ArrayList<>();
+        for(int i=0;i<values.size()&&nonempty.size()<8;i++){
+            String value=values.get(i);if(value==null||value.trim().isEmpty())continue;
+            nonempty.add(value);alignedValues.add(confidence!=null&&i<confidence.length?confidence[i]:-1f);
+        }
         if(nonempty.isEmpty()){quietHome();return;}
+        final float[] aligned=new float[alignedValues.size()];for(int i=0;i<aligned.length;i++)aligned[i]=alignedValues.get(i);
         listeningStarted=0;recognitionAttempts=0;
         lastHeard=nonempty.get(0);lastAlternatives=new ArrayList<>(nonempty);lastRecognizerError="";
         String primary=VoiceRouter.norm(lastHeard);
         if(SystemClock.elapsedRealtime()<echoGuardUntil&&!primary.isEmpty()&&(" "+recentSpoken+" ").contains(" "+primary+" ")){quietHome();return;}
         status("");heard.setText(l("విన్న మాట: ","सुना: ","Heard: ")+lastHeard);
         if(VoiceRouter.isReplay(lastHeard)&&!lastPrompt.isEmpty()){speak(lastPrompt,null,false);return;}
-        if(hasContactsPermission()&&!contactsLoaded&&VoiceRouter.isCallRequest(lastHeard)){
+        boolean isMessage=NaturalCommands.messageRequest(NaturalCommands.canonical(primary));
+        if(hasContactsPermission()&&!contactsLoaded&&(VoiceRouter.isCallRequest(lastHeard)||isMessage)){
             page="contact_loading";status(l("ఒక్క క్షణం…","एक पल…","Checking contacts…"));
-            refreshContacts(()->{if(foreground&&!settings&&page.equals("contact_loading"))handleResults(nonempty,confidence);});return;
+            refreshContacts(()->{if(foreground&&!settings&&page.equals("contact_loading"))handleResults(nonempty,aligned);});return;
         }
         if(pendingParameter!=null){
             VoiceRouter.Kind kind=pendingParameter;pendingParameter=null;
@@ -619,18 +628,18 @@ public final class MainActivity extends Activity {
             feedback(l("సమయం అర్థం కాలేదు. ఏమీ పెట్టలేదు.","समय समझ नहीं आया। कुछ नहीं लगाया।","I did not get the time. Nothing was scheduled."));return;
         }
         List<VoiceRouter.Item> contacts=contactItems();
-        VoiceRouter.Command command=clarifyingCall?VoiceRouter.contactByName(nonempty,confidence,contacts):VoiceRouter.finalCommand(nonempty,confidence,apps,contacts);
+        VoiceRouter.Command command=clarifyingCall?VoiceRouter.contactByName(nonempty,aligned,contacts):VoiceRouter.finalCommand(nonempty,aligned,apps,contacts);
         if(clarifyingCall)clarifyingCall=false;
         if(command.kind==VoiceRouter.Kind.UNKNOWN&&VoiceRouter.isOpenRequest(lastHeard)){
-            VoiceRouter.Command known=VoiceRouter.finalCommand(nonempty,confidence,AppAliases.knownItems(),contacts);
+            VoiceRouter.Command known=VoiceRouter.finalCommand(nonempty,aligned,AppAliases.knownItems(),contacts);
             if(known.kind==VoiceRouter.Kind.OPEN)command=known;
         }
         if(command.kind==VoiceRouter.Kind.UNKNOWN&&VoiceRouter.isOpenRequest(lastHeard)){
-            VoiceRouter.Command nearest=VoiceRouter.fuzzyInstalledApp(lastHeard,apps);
-            if(nearest.kind==VoiceRouter.Kind.OPEN)command=nearest;
+            VoiceRouter.Command nearest=NaturalCommands.recoverApp(nonempty,aligned,apps,contacts);
+            if(nearest.kind==VoiceRouter.Kind.OPEN||nearest.kind==VoiceRouter.Kind.AMBIGUOUS)command=nearest;
         }
-        if((command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS||(command.kind==VoiceRouter.Kind.CALL&&contactNumber(command.target).isEmpty()))&&VoiceRouter.isCallRequest(lastHeard)&&!hasContactsPermission()){
-            requestContactPermission(nonempty,confidence);return;
+        if((command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS||((command.kind==VoiceRouter.Kind.CALL||command.kind==VoiceRouter.Kind.SMS_DRAFT||command.kind==VoiceRouter.Kind.WHATSAPP_DRAFT)&&contactNumber(command.target).isEmpty()))&&(VoiceRouter.isCallRequest(lastHeard)||isMessage)&&!hasContactsPermission()){
+            requestContactPermission(nonempty,aligned);return;
         }
         if((command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS)&&VoiceRouter.isCallRequest(lastHeard)&&!contactRetry){
             contactRetry=true;clarifyingCall=true;clarificationAttempts=1;page="clarify";
@@ -638,14 +647,17 @@ public final class MainActivity extends Activity {
             screen(prompt,"","");speak(prompt,()->{if(foreground&&!settings){page="clarify";startRecognition();}},true);return;
         }
         if(command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS){
-            if(command.kind==VoiceRouter.Kind.UNKNOWN&&VoiceRouter.isOpenRequest(lastHeard)){feedback(l("ఆ యాప్ ఈ ఫోన్లో కనిపించట్లేదు.","वह ऐप इस फ़ोन में नहीं मिला।","I could not find that app."));return;}
-            if(command.kind==VoiceRouter.Kind.AMBIGUOUS){retry(l("ఏ ఒక్క పని చేయాలో చెప్పండి.","एक काम बताइए।","Tell me just one action."));return;}
-            feedback(l("ఈ పని ఇంకా చేయలేను.","ये काम अभी नहीं कर पाती।","I cannot do that task yet."));return;
+            if(command.kind==VoiceRouter.Kind.AMBIGUOUS){handleUnknown(true);return;}
+            handleUnknown(false);return;
         }
+        lastUnknownPhrase="";lastUnknownAt=0;
+        // Show the completed hypothesis actually selected by the router,
+        // instead of always displaying the speech engine's first candidate.
+        for(String candidate:nonempty){if(VoiceRouter.parse(candidate,apps,contacts).key().equals(command.key())){lastHeard=candidate;break;}}
         if(command.kind!=VoiceRouter.Kind.UNKNOWN&&command.kind!=VoiceRouter.Kind.AMBIGUOUS&&command.kind!=VoiceRouter.Kind.STOP){
             String lang=detectedSpeechLocale.isEmpty()?lastRecognitionLocale:detectedSpeechLocale;
             String code=Locale.forLanguageTag(lang).getLanguage();
-            if(Arrays.asList("en","hi","te").contains(code))lastSuccessfulSpeechLocale=code+"-IN";
+            if(Arrays.asList("en","hi","te").contains(code)){lastSuccessfulSpeechLocale=code+"-IN";data.set("last_successful_speech_locale",lastSuccessfulSpeechLocale);}
         }
         switch(command.kind){
             case START: page="listen";speak(l("చెప్పండి.","जी, बोलिए।","Go ahead."),this::startRecognition,true);break;
@@ -658,12 +670,81 @@ public final class MainActivity extends Activity {
             case SHOW_ALARMS:case SHOW_TIMERS:case TELL_TIME:case TELL_DATE:case BATTERY:
             case FLASHLIGHT:case VOLUME:case WIFI_SETTINGS:case BLUETOOTH_SETTINGS:case INTERNET_SETTINGS:
             case CAMERA:case SHOW_MESSAGES:case SHOW_CALLS:case SHOW_SETTINGS:case SHOW_HISTORY:case SMS_DRAFT:case WHATSAPP_DRAFT:
-            case MEDIA_VIDEO:case MEDIA_MUSIC:case MEDIA_CONTROL:case PHOTO_CAPTURE:case SHOW_PHOTOS:case ADD_ROUTINE:case SHOW_ROUTINES:case OPEN_ROUTINE:execute(command);break;
+            case MEDIA_VIDEO:case MEDIA_MUSIC:case MEDIA_CONTROL:case PHOTO_CAPTURE:case SHOW_PHOTOS:case ADD_ROUTINE:case SHOW_ROUTINES:case OPEN_ROUTINE:
+            case SHOW_HELP:case SHOW_APPS:case SHOW_CONTACTS:case SHOW_WARNINGS:case DISPLAY_SETTINGS:case SET_THEME:case WEB_SEARCH:case MAP_SEARCH:execute(command);break;
             default:home(false);break;
         }
     }
+    private String exampleFor(NaturalCommands.Hint hint){
+        switch(hint){
+            case MEDIA:return l("పనీర్ రెసిపీ చూపించు. పాటలు పెట్టు.","पनीर रेसिपी दिखाओ। गाने चलाओ।","Play paneer recipe. Play songs.");
+            case MESSAGE:return l("చిన్నాకి మెసేజ్ పంపు అని చెప్పండి.","चिन्ना को मैसेज भेजो बोलिए।","Send a message to Chinna.");
+            case ALARM:return l("రాత్రి తొమ్మిదికి అలారం పెట్టు.","रात नौ बजे अलार्म लगाओ।","Set an alarm at 9 PM.");
+            case SEARCH:return l("వాతావరణం చూడు. దగ్గర్లో మెడికల్ షాప్ చూపించు.","मौसम बताओ। पास की दवाई की दुकान दिखाओ।","Show today's weather. Find a pharmacy near me.");
+            case APP:return l("వాట్సాప్ తెరువు. యాప్స్ చూపించు.","व्हाट्सऐप खोलो। सभी ऐप दिखाओ।","Open WhatsApp. Show my apps.");
+            case PHONE:return l("చిన్నాకి కాల్ చెయ్. లైట్ ఆన్ చెయ్.","चिन्ना को कॉल करो। टॉर्च चालू करो।","Call Chinna. Turn on flashlight.");
+            default:return l("వాట్సాప్ తెరువు. పాటలు పెట్టు. అలారం పెట్టు.","व्हाट्सऐप खोलो। गाने चलाओ। अलार्म लगाओ।","Open WhatsApp. Play songs. Set an alarm.");
+        }
+    }
+    private void handleUnknown(boolean ambiguous){
+        NaturalCommands.Hint hint=NaturalCommands.hint(lastHeard);
+        String normalized=NaturalCommands.canonical(VoiceRouter.norm(lastHeard));
+        long now=SystemClock.elapsedRealtime();
+        boolean repeated=clarificationAttempts>0||(!lastUnknownPhrase.isEmpty()&&now-lastUnknownAt<90000&&(lastUnknownPhrase.equals(normalized)||lastUnknownHint==hint));
+        lastUnknownPhrase=normalized;lastUnknownHint=hint;lastUnknownAt=now;
+        if(repeated){showCommandHelp(hint,true);return;}
+        String prompt=ambiguous?l("ఏ ఒక్క పని చేయాలో చెప్పండి.","एक काम बताइए।","Tell me just one action."):
+            l("మాట విన్నా. ఏ పని చేయాలో స్పష్టంగా చెప్పండి.","बात सुनी। कौन सा काम करना है, साफ़ बताइए।","I heard you. Tell me which action you want.");
+        home(false);clarificationAttempts=1;page="clarify";
+        screen(prompt,exampleFor(hint),l("మైక్ సిద్ధంగా ఉంటుంది","माइक तैयार रहेगा","The microphone will listen again"));
+        // One guided retry, never a loop of generic refusals.
+        speak(prompt,()->{if(foreground&&!settings&&page.equals("clarify"))startRecognition();},true);
+    }
+    private void showCommandHelp(NaturalCommands.Hint hint,boolean afterFailure){
+        home(false);page="help";
+        String title=afterFailure?l("ఏ పని చేయలేదు.","कोई काम नहीं किया।","No action was taken."):l("నేను ఏం చేస్తా?","मैं क्या कर सकती हूँ?","Try these voice commands");
+        String example=exampleFor(hint);
+        String cue=l("మైక్ నొక్కి చెప్పండి","माइक दबाकर बोलिए","Tap the mic and speak");
+        screen(title,example,cue);
+        speak(title+" "+example,null,true);
+    }
+    private void showInstalledApps(){
+        cancelRecognition();stopSpeech();refreshApps();settings=true;
+        LinearLayout list=settingsLayout(l("మీ ఫోన్లో యాప్స్","आपके फ़ोन के ऐप","Installed apps"));
+        add(list,text(l("యాప్ పేరు నొక్కండి లేదా హోమ్‌లో చెప్పండి.","ऐप का नाम दबाएँ या होम पर बोलें।","Tap an app, or say its name on home."),17,GREEN,false),-2);
+        List<VoiceRouter.Item> sorted=new ArrayList<>(apps);sorted.sort(Comparator.comparing(a->a.label.toLowerCase(Locale.ROOT)));
+        for(VoiceRouter.Item app:sorted){Button item=button(appLabel(app),GREEN);item.setOnClickListener(v->{buildLauncher();home(false);openInstalled(app.id);});add(list,item,54);}
+        Button back=button(l("ఇంటికి","होम","Home"),GOLD);back.setOnClickListener(v->{buildLauncher();home(false);});add(list,back,54);
+    }
+    private void changeTheme(String requested){
+        String theme=ThemePalette.of(requested).id;
+        if(theme.equals(data.theme())){feedback(l("ఇప్పటికే ఈ థీమ్ ఉంది.","यही थीम लगी है।","That theme is already selected."));return;}
+        announceAction(l("థీమ్ మారుస్తున్నా.","थीम बदल रही हूँ।","Changing the theme."),()->{
+            if(data.p.edit().putString("theme",theme).commit())recreate();
+            else feedback(l("థీమ్ సేవ్ కాలేదు.","थीम सेव नहीं हुई।","Could not save the theme."));
+        });
+    }
+    private void openPublicSearch(String query){
+        if(query==null||query.trim().isEmpty()){showCommandHelp(NaturalCommands.Hint.SEARCH,false);return;}
+        Intent intent=new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com/search?q="+Uri.encode(query)));
+        openPhoneAction(intent,l("ఇంటర్నెట్‌లో చూస్తున్నా.","इंटरनेट पर देख रही हूँ।","Opening web search."),"web search");
+    }
+    private void openMapSearch(String kind,String query){
+        if(query==null||query.trim().isEmpty()){showCommandHelp(NaturalCommands.Hint.SEARCH,false);return;}
+        boolean directions="directions".equals(kind);
+        String url=directions?"https://www.google.com/maps/dir/?api=1&destination="+Uri.encode(query):"https://www.google.com/maps/search/?api=1&query="+Uri.encode(query);
+        openPhoneAction(new Intent(Intent.ACTION_VIEW,Uri.parse(url)),l("మ్యాప్స్‌లో చూస్తున్నా.","मैप्स में देख रही हूँ।","Opening Maps."),"map search");
+    }
     private void execute(VoiceRouter.Command c){
         switch(c.kind){
+            case SHOW_HELP:showCommandHelp(NaturalCommands.Hint.GENERAL,false);break;
+            case SHOW_APPS:showInstalledApps();break;
+            case SHOW_CONTACTS:openPhoneAction(new Intent(Intent.ACTION_VIEW,android.provider.ContactsContract.Contacts.CONTENT_URI),l("కాంటాక్ట్స్ చూపిస్తున్నా.","कॉन्टैक्ट दिखा रही हूँ।","Opening contacts."),"contacts");break;
+            case SHOW_WARNINGS:announceAction(l("హెచ్చరికలు చూపిస్తున్నా.","चेतावनी दिखा रही हूँ।","Showing messages and warnings."),()->showHistory(true));break;
+            case DISPLAY_SETTINGS:openPhoneAction(new Intent(Settings.ACTION_DISPLAY_SETTINGS),l("స్క్రీన్ సెట్టింగ్స్ తెరుస్తున్నా.","स्क्रीन सेटिंग खोल रही हूँ।","Opening display settings."),"display settings");break;
+            case SET_THEME:changeTheme(c.target);break;
+            case WEB_SEARCH:openPublicSearch(c.message);break;
+            case MAP_SEARCH:openMapSearch(c.target,c.message);break;
             case OPEN: openInstalled(c.target);break;
             case CALL: callContact(c.target);break;
             case RECORD: startRecording();break;
@@ -939,14 +1020,14 @@ public final class MainActivity extends Activity {
         String number=contactNumber(c.target);
         if(number.isEmpty()){feedback(l("ఆ నంబర్ సెట్టింగ్స్‌లో పెట్టండి.","उसका नंबर सेटिंग में जोड़िए।","Add that contact's phone number in Settings."));return;}
         String name=contactName(c.target);
-        String words=l(name+"కి మెసేజ్ సిద్ధం చేస్తున్నా.",name+" के लिए मैसेज बना रही हूँ।","Preparing a message for "+name+".");
+        String words=c.message.isEmpty()?l(name+"కి మెసేజ్ తెరుస్తున్నా.",name+" के लिए मैसेज खोल रही हूँ।","Opening a message to "+name+"."):l(name+"కి మెసేజ్ సిద్ధం చేస్తున్నా.",name+" के लिए मैसेज बना रही हूँ।","Preparing a message for "+name+".");
         if(c.kind==VoiceRouter.Kind.WHATSAPP_DRAFT){
             announceAction(words,()->{home(false);composeFamily(c.target,c.message);});return;
         }
         Intent intent=new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",number,null));intent.putExtra("sms_body",c.message);
         announceAction(words,()->{
             home(false);
-            try{startActivity(intent);data.log("messages","SMS draft opened",name);status(l("మెసేజ్ సిద్ధంగా ఉంది. పంపడానికి సెండ్ నొక్కండి.","मैसेज तैयार है। भेजने के लिए सेंड दबाइए।","Message draft is ready. Tap Send in Messages."));}
+            try{startActivity(intent);data.log("messages","SMS draft opened",name);status(c.message.isEmpty()?l("మెసేజ్ యాప్ తెరిచాను. మెసేజ్ పంపలేదు.","मैसेज ऐप खोला। मैसेज नहीं भेजा।","Message composer opened. Nothing was sent."):l("మెసేజ్ సిద్ధంగా ఉంది. పంపడానికి సెండ్ నొక్కండి.","मैसेज तैयार है। भेजने के लिए सेंड दबाइए।","Message draft is ready. Tap Send in Messages."));}
             catch(Exception e){feedback(l("మెసేజ్ యాప్ తెరవలేకపోయా.","मैसेज ऐप नहीं खोल पाई।","Could not open the messaging app."));}
         });
     }
@@ -1124,7 +1205,7 @@ public final class MainActivity extends Activity {
         if(appFor("com.whatsapp")!=null)open.setPackage("com.whatsapp");
         else if(appFor("com.whatsapp.w4b")!=null)open.setPackage("com.whatsapp.w4b");
         else{status(l("వాట్సాప్ ఈ ఫోన్లో లేదు.","व्हाट्सऐप इस फ़ोन में नहीं है।","WhatsApp is not installed."));return;}
-        try{startActivity(open);data.log("messages","WhatsApp draft opened",contactName(id));status(l("వాట్సాప్‌లో మెసేజ్ సిద్ధంగా ఉంది.","व्हाट्सऐप में मैसेज तैयार है।","WhatsApp draft ready; tap Send in WhatsApp."));}catch(Exception e){status(l("వాట్సాప్ తెరవలేదు. మెసేజ్ పంపలేదు.","व्हाट्सऐप नहीं खुला। मैसेज नहीं भेजा।","WhatsApp composer unavailable. No message was sent."));}
+        try{startActivity(open);data.log("messages","WhatsApp draft opened",contactName(id));status(message.isEmpty()?l("వాట్సాప్ మెసేజ్ తెరిచాను. పంపలేదు.","व्हाट्सऐप चैट खोली। मैसेज नहीं भेजा।","WhatsApp composer opened. Nothing was sent."):l("వాట్సాప్‌లో మెసేజ్ సిద్ధంగా ఉంది.","व्हाट्सऐप में मैसेज तैयार है।","WhatsApp draft ready; tap Send in WhatsApp."));}catch(Exception e){status(l("వాట్సాప్ తెరవలేదు. మెసేజ్ పంపలేదు.","व्हाट्सऐप नहीं खुला। मैसेज नहीं भेजा।","WhatsApp composer unavailable. No message was sent."));}
     }
     private void startRecording(){
         if(!foreground||settings||recorder!=null||recordingStarting)return;
@@ -1335,17 +1416,17 @@ public final class MainActivity extends Activity {
     }
     private void addRoutineFromVoice(VoiceRouter.Command c){
         String[] parts=c.message.split("\\|",-1);String pkg=parts.length>0?parts[0]:"",type=parts.length>1?parts[1]:"event";
-        String title=type.equals("class")?l("క్లాస్","क्लास","Class"):l("రోజువారీ పని","रोज़ का काम","Daily activity");
+        String title=type.equals("class")?l("క్లాస్","क्लास","Class"):type.equals("medicine")?l("మందుల గుర్తు","दवा की याद","Medicine reminder"):l("రోజువారీ పని","रोज़ का काम","Daily activity");
         if(!pkg.isEmpty())title=packageLabel(pkg)+" "+title;
         RoutineStore.Routine r=new RoutineStore.Routine(UUID.randomUUID().toString(),title,c.target,pkg,"","",true);
         // A time with no explicit app opens the small setup form, rather than guessing.
-        if(c.target.isEmpty()||pkg.isEmpty()||appFor(pkg)==null){home(false);editRoutine(r,()->{buildLauncher();home(true);});return;}
+        if(c.target.isEmpty()||(!type.equals("medicine")&&(pkg.isEmpty()||appFor(pkg)==null))){home(false);editRoutine(r,()->{buildLauncher();home(true);});return;}
         for(RoutineStore.Routine known:new RoutineStore(this).all())if(known.enabled&&known.pkg.equals(pkg)&&known.time.equals(c.target)&&known.title.equals(title)&&known.keyword.isEmpty()){
             feedback(l("ఈ గుర్తు ఇప్పటికే ఉంది.","यह याद पहले से लगी है।","This daily reminder is already set."));return;
         }
         if(saveRoutine(r)){
             String words=l("ప్రతి రోజు "+r.time+"కి గుర్తు చేస్తా.","हर दिन "+r.time+" पर याद दिलाऊँगी।","I'll remind you every day at "+r.time+".");
-            if(!GuardianService.available())words+=" "+l("యాప్ సమాచారం కోసం సెట్టింగ్స్‌లో నోటిఫికేషన్ అనుమతి ఇవ్వండి.","ऐप की सूचना देखने के लिए सेटिंग में अनुमति दें।","Allow notification access in Settings to check that app.");
+            if(!pkg.isEmpty()&&!GuardianService.available())words+=" "+l("యాప్ సమాచారం కోసం సెట్టింగ్స్‌లో నోటిఫికేషన్ అనుమతి ఇవ్వండి.","ऐप की सूचना देखने के लिए सेटिंग में अनुमति दें।","Allow notification access in Settings to check that app.");
             if(!RoutineReceiver.exact(this))words+=" "+l("సరిగ్గా సమయానికి గుర్తు కోసం అలారం అనుమతి ఇవ్వండి.","ठीक समय के लिए अलार्म अनुमति दें।","Enable exact alarms for precise timing.");
             feedback(words);
             if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)ui.postDelayed(()->{if(foreground&&!settings)reminderPermissions();},3000);
@@ -1599,7 +1680,7 @@ public final class MainActivity extends Activity {
             flags.put("flow_input",false);flags.put("interrupt_voice",interruptVoice.isChecked());flags.put("offline",offline.isChecked());flags.put("system_voice",false);flags.put("guardian_enabled",guardian.isChecked());
             if(!data.saveSettings(values,flags,savedIds)){toast(l("సేవ్ కాలేదు.","सेव नहीं हुआ।","Could not save."));return;}
             ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(elder.getWindowToken(),0);
-            lastSuccessfulSpeechLocale="";NativeNotifications.setup(this);toast(l("సేవ్ అయింది.","सेव हो गया।","Saved."));if(themeChanged){recreate();return;}applyVoice();buildLauncher();home(true);
+            lastSuccessfulSpeechLocale="";retryDetectedLocale="";data.set("last_successful_speech_locale","");NativeNotifications.setup(this);toast(l("సేవ్ అయింది.","सेव हो गया।","Saved."));if(themeChanged){recreate();return;}applyVoice();buildLauncher();home(true);
         });add(footer,save,54);showSettingsPanel(null);
     }
     private String appNames(){

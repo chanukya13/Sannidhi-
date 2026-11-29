@@ -378,3 +378,41 @@ resolve a signature conflict without a backup.
 - GitHub Actions builds on the previously verified Ubuntu 24.04/SDK 35
   runner. Four local self-test suites cover previous behavior and new
   recipe, speech recovery, language fallback and theme contrast checks.
+
+## v2.3 — Everyday command recognition and helpful recovery
+
+The prior v2.2 build is preserved. This release addresses the generic
+“I cannot do that task yet” response when a final speech transcript did not
+match the finite local router.
+
+- The command router recognizes more polite and conversational alternatives,
+  Telugu/Hindi script and commonly spoken Romanized Telugu/Hindi, for existing
+  app launch, contact calls, messages, photos, recording, alarms/timers,
+  media, safety, time/date and volume/flashlight actions.
+- Missing message text opens the named contact's composer without inventing a
+  body or silently sending anything. Explicit daily medicine reminders and
+  one-shot Clock reminders use only the stated time. Existing medicine dose
+  logging and class routines remain available.
+- Additional bounded voice routes: command help, installed apps, phone
+  contacts, scam history, display settings, theme changes, explicit public
+  web searches and map searches/directions. Internet and Maps results are
+  delegated to the browser/Maps; Sannidhi does not pretend to know live data.
+- Automatic listening uses Indian English first for mixed-language speech
+  when bilingual models are unavailable, remembers the last successful
+  locale, and retries in the alternative regional model. On supported
+  Android models, optional language detection can guide the single retry.
+  Manual regional/English selection and the compatible-service discovery
+  remain. Actual Wispr direct API integration still requires its official
+  specification.
+- One context-specific clarification is permitted for an unrecognized
+  completed transcript; a repeated failure shows relevant supported command
+  examples and explicitly states no action was taken. Unknown speech is
+  never sent to an external search engine as a guess, never executes an
+  arbitrary command, and is not saved as raw speech in the activity log.
+- Retain confidence indices when dropping blank recognition alternatives.
+  Fuzzy app-name recovery cannot override a credible conflicting or cancelled
+  transcript. Direct calls and other sensitive actions retain strict
+  unambiguous final-transcript requirements.
+- Five Java test suites run before the Android debug APK is built and
+  signature-verified. Phone-level speech accuracy, device-specific permissions
+  and third-party playback still need real-device testing.

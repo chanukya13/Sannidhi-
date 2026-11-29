@@ -10,7 +10,7 @@ public final class VoiceRouter {
         STOP_RECORD, MEDICINE, FAMILY_ALERT, PLAY_RECORDINGS, SCAN_MESSAGES, SET_ALARM, ALARM_TIME_NEEDED,
         SET_TIMER, TIMER_DURATION_NEEDED, SHOW_ALARMS, SHOW_TIMERS, TELL_TIME, TELL_DATE, BATTERY,
         FLASHLIGHT, VOLUME, WIFI_SETTINGS, BLUETOOTH_SETTINGS, INTERNET_SETTINGS, CAMERA,
-        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS, ADD_ROUTINE, SHOW_ROUTINES, OPEN_ROUTINE }
+        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS, ADD_ROUTINE, SHOW_ROUTINES, OPEN_ROUTINE, SHOW_HELP, SHOW_APPS, SHOW_CONTACTS, SHOW_WARNINGS, DISPLAY_SETTINGS, SET_THEME, WEB_SEARCH, MAP_SEARCH }
     public static final class Item {
         public final String id, label;
         public final List<String> aliases;
@@ -90,7 +90,7 @@ public final class VoiceRouter {
         return out;
     }
     static boolean isCallRequest(String text){
-        return has(norm(text),"call","phone","dial","కాల్","ఫోన్","కాల్ చేయి","ఫోన్ చెయ్యి","ఫోను","कॉल","फोन","फ़ोन","call chey");
+        return NaturalCommands.explicitCall(text);
     }
     static Command contactByName(List<String> texts,float[] scores,List<Item> contacts){
         if(texts==null||texts.isEmpty())return new Command(Kind.UNKNOWN);
@@ -108,16 +108,16 @@ public final class VoiceRouter {
         return new Command(Kind.CALL,names.get(0));
     }
     static boolean isOpenRequest(String text){
-        return has(norm(text),"open","launch","ఓపెన్","ఓపెను","తెరువు","తెరవండి","తెరచు","తెరిచి పెట్టు","ఖోలో","खोलो","खोल दो","खोल","ओपन","kholo","khol do");
+        return NaturalCommands.openRequest(text);
     }
     /** Only for explicit app-open commands with no exact result. Never used
      * for calls, recordings, payments, or other actions. A unique near-match
      * may resolve a minor recognizer spelling error in an installed app. */
     static Command fuzzyInstalledApp(String text,List<Item> apps){
-        String s=norm(text);
+        String s=NaturalCommands.canonical(norm(text));
         if(!isOpenRequest(s)||has(s,"no","not","never","don't","dont","cancel","వద్దు","చేయకు","मत","नहीं","and","or","మరియు","और"))return new Command(Kind.UNKNOWN);
         String target=" "+s+" ";
-        for(String w:new String[]{"open","launch","to","please","the","app","application","ఓపెన్","ఓపెను","తెరువు","తెరవండి","తెరచు","తెరిచి పెట్టు","చెయ్","చేయి","చెయ్యి","చేయండి","खोलो","खोल दो","खोल","ओपन","करो","kholo","khol do","chey","cheyyi","karo"}){
+        for(String w:new String[]{"open","launch","to","please","the","app","application","take me to","go to","switch to","bring up","ఓపెన్","ఓపెను","తెరువు","తెరవండి","తెరచు","తెరిచి పెట్టు","చెయ్","చేయి","చెయ్యి","చేయండి","खोलो","खोल दो","खोल","ओपन","करो","kholo","khol do","kholiye","kholna","teruvu","teravandi","terichey","terichi pettu","chey","cheyyi","karo","chayandi"}){
             target=target.replace(" "+norm(w)+" "," ");
         }
         String needle=compact(target);
@@ -147,10 +147,10 @@ public final class VoiceRouter {
         return prev[b.length()];
     }
     private static Command messageDraft(String text,List<Item> contacts){
-        java.util.regex.Matcher marker=java.util.regex.Pattern.compile("(?i)(?:\\bsaying\\b|\\bwith the message\\b|\\bmessage body\\b|అని చెప్పు|అని మెసేజ్|लिखो|लिखकर भेजो)\\s*[:,-]?\\s*").matcher(text);
+        java.util.regex.Matcher marker=java.util.regex.Pattern.compile("(?i)(?:\\bsaying\\b|\\bwith the message\\b|\\bmessage body\\b|\\bwith text\\b|\\bmessage that\\b|అని చెప్పు|అని మెసేజ్|लिखो|लिखकर भेजो)\\s*[:,-]?\\s*").matcher(text);
         if(!marker.find())return null;
         String header=norm(text.substring(0,marker.start())),body=text.substring(marker.end()).trim();
-        if(!has(header,"send","message","sms","whatsapp","మెసేజ్","మెసేజి","పంపు","मैसेज","भेजो","व्हाट्सऐप"))return null;
+        if(!NaturalCommands.messageRequest(NaturalCommands.canonical(header)))return null;
         if(has(header,"don't","do not","not","cancel","వద్దు","పంపకు","मत","नहीं"))return new Command(Kind.STOP);
         List<Item> found=contactMatches(header,contacts);
         if(found.size()!=1||body.isEmpty())return new Command(found.size()>1?Kind.AMBIGUOUS:Kind.UNKNOWN);
@@ -158,29 +158,44 @@ public final class VoiceRouter {
         return new Command(wa?Kind.WHATSAPP_DRAFT:Kind.SMS_DRAFT,found.get(0).id,false,body);
     }
     public static Command parse(String text,List<Item> apps,List<Item> contacts){
-        String s=norm(text);
+        String s=NaturalCommands.canonical(norm(text));
         Command draft=messageDraft(text==null?"":text,contacts);if(draft!=null)return draft;
         if(eq(s,"start","స్టార్ట్","మొదలు","शुरू","स्टार्ट","shuru"))return new Command(Kind.START);
         if(eq(s,"stop","no","cancel","vaddu","వద్దు","వద్దండి","ఆపు","రద్దు","मत करो","नहीं","रुको","बस","rehne do","रहने दो"))return new Command(Kind.STOP);
         if(eq(s,"repeat","malli cheppu","మళ్లీ చెప్పు","మళ్ళీ చెప్పు","మరోసారి చెప్పు","మళ్ళీ చెప్పండి","ఇంకోసారి చెప్పు","फिर से बोलो","फिर बोलो","dobara bolo"))return new Command(Kind.REPLAY);
+        if(has(s,"don't","do not","dont","never","చేయకు","చెయ్యకు","తెరవకు","मत खोलो","मत लगाओ","मत करना","मत करो","నాకు వద్దు")&&!has(s,"actually","i mean","instead","కాదు"))
+            return new Command(Kind.STOP);
         if(has(s,"stop recording","recording stop","recording aapu","రికార్డింగ్ ఆపు","రికార్డింగ్ ఆపేయ్","ఆడియో ఆపు","रिकॉर्डिंग बंद","रिकॉर्डिंग रोक","recording band"))return new Command(Kind.STOP_RECORD);
         if(has(s,"play recordings","my recordings","recordings chupinchu","రికార్డింగ్స్","రికార్డింగ్ చూపించు","रिकॉर्डिंग दिखाओ","रिकॉर्डिंग सुनाओ"))return new Command(Kind.PLAY_RECORDINGS);
         // Read-only queries such as "check whether there are fake messages or not"
         // are not cancellation commands.
+        Command requested=NaturalCommands.parse(s);
         Command query=EverydayCommands.query(s);
-        if(query!=null)return query;
+        if(query!=null&&query.kind==Kind.SCAN_MESSAGES&&(requested==null||requested.kind!=Kind.SHOW_WARNINGS)&&has(s,"or not","లేదా","या नहीं"))return query;
         String active=correction(s);
         if(has(s,"don't","do not","dont","never","చేయకు","చెయ్యకు","తెరవకు","मत खोलो","मत लगाओ","मत करना","मत करो","నాకు వద్దు")
             ||has(active,"no","not","cancel","vaddu","వద్దు","వద్దండి","मत","nahi","नहीं","रहने दो","మానేయ్")
             ||s.endsWith(" కాదు")||s.endsWith(" नहीं")||s.endsWith(" nahi"))return new Command(Kind.STOP);
+        if(requested!=null&&(requested.kind==Kind.SHOW_WARNINGS||requested.kind==Kind.WEB_SEARCH||requested.kind==Kind.MAP_SEARCH))return requested;
+        if(query!=null)return query;
+        if(NaturalCommands.messageRequest(s)){
+            List<Item> people=contactMatches(s,contacts);
+            if(people.size()!=1)return new Command(people.size()>1?Kind.AMBIGUOUS:Kind.UNKNOWN);
+            boolean wa=has(s,"whatsapp","whats app","వాట్సాప్","వాట్సప్","व्हाट्सऐप","वॉट्सऐप");
+            // If no clear body delimiter was heard, open the named recipient's
+            // composer without falsely claiming text was understood or sent.
+            return new Command(wa?Kind.WHATSAPP_DRAFT:Kind.SMS_DRAFT,people.get(0).id,false,"");
+        }
         Command routine=RoutineCommands.parse(text,s,apps);if(routine!=null)return routine;
+        Command natural=requested;
+        if(natural!=null&&(natural.kind==Kind.WEB_SEARCH||natural.kind==Kind.MAP_SEARCH))return natural;
         Command media=MediaCommands.parse(s,apps);if(media!=null)return media;
-        if(has(s,"take a photo","take photo","click a photo","click photo","capture photo","capture a photo","take a picture","click a picture","take a selfie","selfie","ఫోటో తీయి","ఫోటో తీయండి","ఫోటో తీయ్","ఫోటో క్లిక్","సెల్ఫీ","फोटो खींचो","फोटो लो","फोटो क्लिक","सेल्फी")){
+        if(has(s,"take a photo","take photo","click a photo","click photo","capture photo","capture a photo","take a picture","click a picture","take picture","click picture","take a pic","take pic","click a pic","capture a picture","take my photo","click my photo","take a selfie","selfie","ఫోటో తీయి","ఫోటో తీయండి","ఫోటో తీయ్","ఫోటో క్లిక్","ఫోటో తీసి","ఫోటో తీసుకో","ఫోటో తీసుకోండి","ఫొటో తీయి","photo teeyi","photo tiyyi","photo teeyandi","photo theeyi","photo teesey","photo thisko","సెల్ఫీ","फोटो खींचो","फोटो लो","फोटो क्लिक","फ़ोटो खींचो","फ़ोटो लो","फोटो खींचिए","photo kheecho","photo lo","सेल्फी")){
             boolean front=has(s,"selfie","front camera","సెల్ఫీ","ఫ్రంట్ కెమెరా","सेल्फी","फ्रंट कैमरा");
             return new Command(Kind.PHOTO_CAPTURE,front?"front":"back");
         }
-        if(has(s,"show photos","show my photos","show pictures","open gallery","ఫోటోలు చూపించు","గ్యాలరీ చూపించు","फोटो दिखाओ","गैलरी दिखाओ"))return new Command(Kind.SHOW_PHOTOS);
-        if(has(s,"record audio","start recording","record my voice","record voice","audio record","record chey","recording start","ఆడియో రికార్డ్","ఆడియో రికార్డింగ్","రికార్డింగ్ స్టార్ట్","రికార్డ్ చెయ్","రికార్డ్ చేయి","రికార్డింగ్ మొదలుపెట్టు","ఆవాజ్ రికార్డ్","रिकॉर्ड करो","रिकॉर्डिंग शुरू","आवाज़ रिकॉर्ड","आवाज रिकॉर्ड","audio record karo"))return new Command(Kind.RECORD);
+        if(has(s,"show photos","show my photos","show pictures","show my pictures","view photos","view pictures","open gallery","open photos","show gallery","ఫోటోలు చూపించు","ఫొటోలు చూపించు","ఫోటోలు చూడు","ఫోటోలు తెరువు","photos chupinchu","gallery chupinchu","గ్యాలరీ చూపించు","फोटो दिखाओ","गैलरी दिखाओ","मेरी फोटो दिखाओ","photos dikhao"))return new Command(Kind.SHOW_PHOTOS);
+        if(has(s,"record audio","start recording","record my voice","record voice","record sound","record my audio","make a recording","start voice recording","start audio recording","record a voice note","audio record","record chey","recording start","ఆడియో రికార్డ్","ఆడియో రికార్డింగ్","వాయిస్ రికార్డ్","వాయిస్ రికార్డింగ్","మాటలు రికార్డ్","రికార్డింగ్ స్టార్ట్","రికార్డ్ చెయ్","రికార్డ్ చేయి","రికార్డింగ్ మొదలుపెట్టు","ఆవాజ్ రికార్డ్","रिकॉर्ड करो","रिकॉर्डिंग शुरू","आवाज़ रिकॉर्ड","ऑडियो रिकॉर्ड","voice record karo","recording shuru karo","आवाज रिकॉर्ड","audio record karo"))return new Command(Kind.RECORD);
         if(eq(s,"tell family","alert family","family ki cheppu","ఇంట్లో వాళ్లకి చెప్పు","ఇంట్లో వాళ్ళకి చెప్పు","ఫ్యామిలీకి చెప్పు","घर वालों को बता दो","घर वालों को बताओ"))return new Command(Kind.FAMILY_ALERT);
         boolean medicine=has(s,"bp tablet","bp medicine","బీపీ","బిపి","बीपी","blood pressure");
         boolean taken=has(s,"took","taken","vesukunna","vesukunnanu","teesukunna","వేసుకున్నా","వేసుకున్నాను","తీసుకున్నా","తీసుకున్నాను","खा ली","ले ली","ले लिया","खाई","kha li","le li");
@@ -190,11 +205,14 @@ public final class VoiceRouter {
             if(tell&&who.size()!=1)return new Command(Kind.AMBIGUOUS);
             return new Command(Kind.MEDICINE,tell?who.get(0).id:"",has(s,"remind","gurthu","gurtu","గుర్తు","రాత్రి","night","याद","रात"));
         }
+        if(natural!=null&&natural.kind==Kind.SET_THEME)return natural;
         Command everyday=EverydayCommands.parse(text,s);
         if(everyday!=null)return everyday;
-        if(isOpenRequest(s)){
+        if(natural!=null)return natural;
+        if(isOpenRequest(s)||s.startsWith("start ")||s.startsWith("run ")){
             List<Item> found=matches(correction(s),apps);
             if(found.size()==1)return new Command(Kind.OPEN,found.get(0).id);
+            if(found.isEmpty()&&has(s,"camera","కెమెరా","कैमरा"))return new Command(Kind.CAMERA);
             return new Command(found.isEmpty()?Kind.UNKNOWN:Kind.AMBIGUOUS);
         }
         if(isCallRequest(s)){
@@ -258,7 +276,7 @@ public final class VoiceRouter {
         Command best=alternatives(credible,apps,contacts);
         if(best.kind==Kind.AMBIGUOUS)return best;
         if(best.kind==Kind.STOP&&first.kind!=Kind.STOP)return new Command(Kind.UNKNOWN);
-        if(best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT||best.kind==Kind.SET_ALARM||best.kind==Kind.SET_TIMER||best.kind==Kind.FLASHLIGHT||best.kind==Kind.VOLUME||best.kind==Kind.SMS_DRAFT||best.kind==Kind.WHATSAPP_DRAFT||best.kind==Kind.PHOTO_CAPTURE||best.kind==Kind.ADD_ROUTINE){
+        if(best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT||best.kind==Kind.SET_ALARM||best.kind==Kind.SET_TIMER||best.kind==Kind.FLASHLIGHT||best.kind==Kind.VOLUME||best.kind==Kind.SMS_DRAFT||best.kind==Kind.WHATSAPP_DRAFT||best.kind==Kind.PHOTO_CAPTURE||best.kind==Kind.ADD_ROUTINE||best.kind==Kind.SET_THEME||best.kind==Kind.WEB_SEARCH||best.kind==Kind.MAP_SEARCH){
             if(!first.key().equals(best.key())||(top>=0&&top<0.45f))return new Command(Kind.AMBIGUOUS);
         }
         if(first.kind!=Kind.UNKNOWN&&!first.key().equals(best.key()))return new Command(Kind.AMBIGUOUS);

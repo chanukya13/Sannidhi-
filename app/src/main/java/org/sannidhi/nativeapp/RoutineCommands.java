@@ -14,7 +14,8 @@ final class RoutineCommands {
             return new VoiceRouter.Command(Kind.SHOW_ROUTINES);
         if(!daily&&VoiceRouter.has(s,"open my class","open class","join my class","join class","attend class","క్లాస్ తెరువు","క్లాసు తెరువు","క్లాస్ ఓపెన్","क्लास खोलो","क्लास शुरू करो","क्लास में चलो"))return new VoiceRouter.Command(Kind.OPEN_ROUTINE);
         if(!daily||!action)return null;
-        if(VoiceRouter.has(s,"medicine","tablet","dose","మందు","మాత్ర","दवा","गोली")&&!VoiceRouter.has(s,"class","meeting","routine","క్లాస్","क्लास"))return null;
+        boolean medicine=VoiceRouter.has(s,"medicine","tablet","dose","మందు","మాత్ర","దవా","दवा","गोली");
+        if(medicine&&VoiceRouter.has(s,"took","taken","vesukunna","వేసుకున్నా","వేసుకున్నాను","తీసుకున్నా","खा ली","ले ली"))return null;
         String time=time(text);
         Set<String> matched=new LinkedHashSet<>();
         List<VoiceRouter.Item> combined=new ArrayList<>(apps);
@@ -32,7 +33,7 @@ final class RoutineCommands {
         boolean classType=VoiceRouter.has(s,"class","classes","lesson","school","meeting","study","క్లాస్","క్లాసు","పాఠం","మీటింగ్","क्लास","कक्षा","मीटिंग","पढ़ाई");
         // A bare "every day at 8" uses 08:00; if PM is intended the elder
         // can say "8 PM"/evening or select a time on the setup screen.
-        return new VoiceRouter.Command(Kind.ADD_ROUTINE,time,false,pack+"|"+(classType?"class":"event"));
+        return new VoiceRouter.Command(Kind.ADD_ROUTINE,time,false,pack+"|"+(classType?"class":medicine?"medicine":"event"));
     }
     static String time(String text){
         String s=VoiceRouter.norm(text);

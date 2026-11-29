@@ -22,4 +22,17 @@ final class SpeechRecovery {
         if(attempts<=1)return preferred;
         return preferred.equals(regional)?"en-IN":regional;
     }
+    /** Auto prefers mixed Indian English on a fresh session if separate
+     * regional models cannot switch together; a successful recent locale is
+     * remembered, and a detected language can guide the single retry. */
+    static String commandLocale(String selected,String regional,int attempts,boolean bilingual,String lastSuccessful,String detected){
+        if(!selected.equals("auto")||bilingual||regional.equals("en-IN"))
+            return alternateLocale(selected,regional,attempts,bilingual,lastSuccessful);
+        String preferred=(lastSuccessful.equals("en-IN")||lastSuccessful.equals(regional))?lastSuccessful:"en-IN";
+        if(attempts<=1)return preferred;
+        String code=Locale.forLanguageTag(detected).getLanguage();
+        String hint=code.isEmpty()?"":code+"-IN";
+        if((hint.equals(regional)||hint.equals("en-IN"))&&!hint.equals(preferred))return hint;
+        return preferred.equals(regional)?"en-IN":regional;
+    }
 }

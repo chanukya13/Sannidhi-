@@ -78,41 +78,47 @@ final class EverydayCommands {
         return found&&total>=1&&total<=86400?(int)total:0;
     }
     static VoiceRouter.Command query(String s){
-        boolean scam=has(s,"fake message","fake messages","fraud message","fraud messages","scam","scams","spam message","spam messages","fraud sms","fake sms","fraudulent message","ఫేక్ మెసేజ్","ఫేక్ మెసేజెస్","మోసం","మోసపు మెసేజ్","స్కామ్","స్పామ్ మెసేజ్","fake msg","scam message","फेक मैसेज","फर्जी मैसेज","नकली मैसेज","धोखाधड़ी","स्कैम","स्पैम मैसेज");
-        boolean check=has(s,"check","scan","any","are there","is there","whether","tell","show","check chey","chudu","cheppu","చూడు","చూడండి","ఉన్నాయా","ఉందా","చెక్","చెప్పు","देखो","जाँच","चेक","बताओ","है क्या","हैं क्या");
+        boolean scam=has(s,"fake message","fake messages","suspicious message","suspicious messages","dangerous message","dangerous messages","unwanted messages","scam sms","spam sms","fraud message","fraud messages","scam","scams","spam message","spam messages","fraud sms","fake sms","fraudulent message","ఫేక్ మెసేజ్","ఫేక్ మెసేజెస్","మోసం","మోసపు మెసేజ్","స్కామ్","స్పామ్ మెసేజ్","fake msg","scam message","फेक मैसेज","फर्जी मैसेज","नकली मैसेज","धोखाधड़ी","स्कैम","स्पैम मैसेज");
+        boolean check=has(s,"check","scan","any","look for","are there","detect","identify","is this","is there","whether","tell","show","check chey","check cheyyi","chudu","choodandi","cheppu","unnaya","unnai","chudandi","చూడు","చూడండి","ఉన్నాయా","ఉందా","చెక్","చెప్పు","देखो","जाँच","चेक","बताओ","है क्या","हैं क्या");
         if(scam&&check&&!has(s,"don't check","do not check","చూడకు","मत देखो"))return cmd(Kind.SCAN_MESSAGES);
-        if(has(s,"call history","call log","recent calls","missed calls","కాల్ హిస్టరీ","మిస్డ్ కాల్స్","कॉल हिस्ट्री","मिस्ड कॉल","कॉल लॉग"))return cmd(Kind.SHOW_CALLS);
-        if(has(s,"activity history","show history","my activities","యాక్టివిటీ హిస్టరీ","काम की हिस्ट्री"))return cmd(Kind.SHOW_HISTORY);
-        if(has(s,"what time","current time","tell me the time","tell time","time now","time is it","టైం ఎంత","టైమ్ ఎంత","ఎన్ని గంటలు","సమయం ఎంత","time entha","कितने बजे","समय क्या","टाइम क्या","टाइम बताओ"))return cmd(Kind.TELL_TIME);
-        if(has(s,"what date","today date","today s date","what day","tell the date","తేదీ ఎంత","ఈరోజు తేదీ","ఈ రోజు ఏ వారం","आज तारीख","आज कौन सा दिन","तारीख बताओ"))return cmd(Kind.TELL_DATE);
-        if(has(s,"battery","charge left","battery percentage","బ్యాటరీ","చార్జింగ్ ఎంత","बैटरी","चार्ज कितना"))return cmd(Kind.BATTERY);
+        if(has(s,"call history","call log","recent calls","missed calls","who called me","last call","last calls","missed call","call list","who phoned me","కాల్ హిస్టరీ","మిస్డ్ కాల్స్","कॉल हिस्ट्री","मिस्ड कॉल","कॉल लॉग"))return cmd(Kind.SHOW_CALLS);
+        if(has(s,"activity history","show history","my activities","what have i done","show activities","activity log","my activity","యాక్టివిటీ హిస్టరీ","నా పనులు చూపించు","काम की हिस्ट्री"))return cmd(Kind.SHOW_HISTORY);
+        if(has(s,"what time","current time","tell me the time","tell me time","time please","what is the time","clock time","what s the time","tell time","time now","time is it","టైం ఎంత","టైమ్ ఎంత","ఎన్ని గంటలు","సమయం ఎంత","time entha","time enta","time cheppu","time cheppandi","samayam entha","enni gantalu","कितने बजे","समय क्या","टाइम क्या","टाइम बताओ"))return cmd(Kind.TELL_TIME);
+        if(has(s,"what date","today date","today s date","what day","tell the date","tell me date","tell me the date","what is the date","which day","which date","date today","date cheppu","today date cheppu","ee roju date","ivala date","తేదీ ఎంత","ఈరోజు తేదీ","ఈ రోజు ఏ వారం","ఈ రోజు ఏ రోజు","ఈరోజు ఏ రోజు","ఇవాళ తేదీ","తేదీ చెప్పు","आज तारीख","आज कौन सी तारीख","आज क्या तारीख","aaj ki date","aaj kya din hai","आज कौन सा दिन","तारीख बताओ"))return cmd(Kind.TELL_DATE);
+        if(has(s,"battery","charge left","battery percentage","how much charge","remaining charge","charge percentage","charging percentage","charge entha","charging entha","బ్యాటరీ","చార్జింగ్ ఎంత","बैटरी","चार्ज कितना"))return cmd(Kind.BATTERY);
         return null;
     }
     static VoiceRouter.Command parse(String text,String s){
-        boolean alarm=has(s,"alarm","alarms","అలారం","అలారమ్","అలారంం","अलार्म","एलार्म","wake me up","wake up at","నన్ను లేపు","उठा देना");
-        if(alarm){
-            if(has(s,"show","open","list","cancel","dismiss","delete","off","చూపించు","ఆపు","తీసేయ్","दिखाओ","बंद","हटाओ"))return cmd(Kind.SHOW_ALARMS);
+        boolean reminder=has(s,"remind me","set a reminder","set reminder","make a reminder","reminder at","reminder in","గుర్తు చెయ్","గుర్తు చేయి","గుర్తు పెట్టు","గుర్తు చేయండి","గుర్తు పెట్టండి","gurthu chey","gurthu cheyyi","gurtu chey","याद दिलाओ","याद दिलाना","याद दिला देना","reminder lagao","yaad dilao");
+        if(reminder&&!has(s,"every day","everyday","daily","each day","ప్రతిరోజు","ప్రతి రోజు","రోజూ","हर दिन","रोज़","रोज")){
+            int seconds=duration(text);
+            if(seconds>0&&has(s,"in","after","later","తర్వాత","తరువాత","బాద్","बाद","में"))return cmd(Kind.SET_TIMER,Integer.toString(seconds));
             String local=time(text);return local.isEmpty()?cmd(Kind.ALARM_TIME_NEEDED):cmd(Kind.SET_ALARM,local);
         }
-        if(has(s,"timer","టైమర్","टाइमर")){
+        boolean alarm=has(s,"alarm","alarms","అలారం","అలారమ్","అలారంం","अलार्म","एलार्म","wake me up","wake up at","wake me at","get me up at","నన్ను లేపు","లేపండి","లేపు","ఉదయం లేపు","nannu lepu","utha dena","उठा देना","जगा देना","जगाना");
+        if(alarm){
+            if(has(s,"show","open","list","cancel","dismiss","delete","off","చూపించు","చూపించండి","ఆపు","తీసేయ్","दिखाओ","बंद","हटाओ"))return cmd(Kind.SHOW_ALARMS);
+            String local=time(text);return local.isEmpty()?cmd(Kind.ALARM_TIME_NEEDED):cmd(Kind.SET_ALARM,local);
+        }
+        if(has(s,"timer","టైమర్","टाइमर","countdown")){
             if(has(s,"show","open","stop","cancel","ఆపు","बंद","रोक"))return cmd(Kind.SHOW_TIMERS);
             int seconds=duration(text);return seconds==0?cmd(Kind.TIMER_DURATION_NEEDED):cmd(Kind.SET_TIMER,Integer.toString(seconds));
         }
-        boolean torch=has(s,"flashlight","flash light","torch","టార్చ్","ఫ్లాష్ లైట్","లైట్","टॉर्च","फ्लैशलाइट");
+        boolean torch=has(s,"flashlight","flash light","torch","torchlight","torch light","టార్చ్","టార్చ్ లైట్","ఫ్లాష్ లైట్","లైట్","टॉर्च","फ्लैशलाइट");
         if(torch){
-            if(has(s,"off","stop","turn off","ఆపు","ఆపేయ్","ఆఫ్","बंद","बुझा"))return cmd(Kind.FLASHLIGHT,"off");
-            if(has(s,"on","turn on","switch on","వేయి","వెయ్యి","ఆన్","వెలిగించు","चालू","ऑन","जलाओ"))return cmd(Kind.FLASHLIGHT,"on");
+            if(has(s,"off","stop","turn off","ఆపు","ఆపేయ్","ఆపండి","ఆఫ్","off chey","off cheyyi","off karo","band karo","बंद","बुझा"))return cmd(Kind.FLASHLIGHT,"off");
+            if(has(s,"on","turn on","switch on","వేయి","వెయ్యి","వేయండి","పెట్టు","ఆన్","వెలిగించు","on chey","on cheyyi","on karo","chalu karo","चालू","ऑन","जलाओ"))return cmd(Kind.FLASHLIGHT,"on");
         }
-        if(has(s,"volume","sound","వాల్యూమ్","సౌండ్","आवाज़","वॉल्यूम","वाल्यूम")){
-            if(has(s,"up","increase","louder","raise","పెంచు","ఎక్కువ","बढ़ा","बढा","तेज़"))return cmd(Kind.VOLUME,"up");
-            if(has(s,"down","decrease","reduce","lower","quieter","తగ్గించు","తక్కువ","कम","घटा"))return cmd(Kind.VOLUME,"down");
+        if(has(s,"volume","sound","voice volume","వాల్యూమ్","సౌండ్","శబ్దం","ఆడియో","आवाज़","वॉल्यूम","वाल्यूम")){
+            if(has(s,"up","increase","louder","raise","turn up","make louder","more volume","పెంచు","పెంచండి","ఎక్కువ","penchu","penchandi","badhao","बढ़ा","बढा","तेज़"))return cmd(Kind.VOLUME,"up");
+            if(has(s,"down","decrease","reduce","lower","quieter","turn down","make quieter","less volume","తగ్గించు","తగ్గించండి","తక్కువ","tagginchu","tagginchandi","kam karo","कम","घटा"))return cmd(Kind.VOLUME,"down");
         }
-        if(has(s,"wifi","wi fi","వైఫై","వై ఫై","वाईफाई","वाई फाई"))return cmd(Kind.WIFI_SETTINGS);
+        if(has(s,"wifi","wi fi","wi-fi","వైఫై","వై ఫై","वाईफाई","वाई फाई"))return cmd(Kind.WIFI_SETTINGS);
         if(has(s,"bluetooth","బ్లూటూత్","ब्लूटूथ"))return cmd(Kind.BLUETOOTH_SETTINGS);
-        if(has(s,"mobile data","internet settings","మొబైల్ డేటా","मोबाइल डेटा"))return cmd(Kind.INTERNET_SETTINGS);
+        if(has(s,"mobile data","internet settings","data settings","network settings","మొబైల్ డేటా","मोबाइल डेटा"))return cmd(Kind.INTERNET_SETTINGS);
         if(has(s,"take a photo","take photo","ఫోటో తీయి","ఫోటో తీయండి","फोटो खींचो"))return cmd(Kind.CAMERA);
-        if(has(s,"open messages","show messages","read messages","check messages","show sms","open sms","మెసేజెస్ చూపించు","మెసేజ్ లు చూడు","మెసేజ్ ఓపెన్","मैसेज दिखाओ","मैसेज पढ़ो","एसएमएस खोलो"))return cmd(Kind.SHOW_MESSAGES);
-        if(has(s,"open settings","phone settings","సెట్టింగ్స్ ఓపెన్","సెట్టింగ్స్ చూపించు","सेटिंग खोलो","सेटिंग्स खोलो"))return cmd(Kind.SHOW_SETTINGS);
+        if(has(s,"open messages","show messages","read messages","check messages","show sms","open sms","show my messages","read my messages","show new messages","new messages","show text messages","open text messages","check sms","read sms","messages chupinchu","message chudu","మెసేజెస్ చూపించు","మెసేజ్ లు చూడు","మెసేజ్ ఓపెన్","మెసేజ్లు చూపించు","మెసేజీలు చూపించు","మెసేజెస్ చదువు","మెసేజ్ చూపించు","మెసేజ్ చూడు","मैसेज दिखाओ","मैसेज पढ़ो","मेरे मैसेज दिखाओ","मैसेज खोलो","एसएमएस खोलो","message dikhao","message padho"))return cmd(Kind.SHOW_MESSAGES);
+        if(has(s,"open settings","phone settings","show settings","settings open","change settings","open sannidhi settings","సెట్టింగ్స్ ఓపెన్","సెట్టింగ్స్ తెరువు","సెట్టింగ్స్ చూపించు","सेटिंग खोलो","सेटिंग्स खोलो","settings kholo","settings teruvu"))return cmd(Kind.SHOW_SETTINGS);
         return null;
     }
 }
