@@ -10,7 +10,7 @@ public final class VoiceRouter {
         STOP_RECORD, MEDICINE, FAMILY_ALERT, PLAY_RECORDINGS, SCAN_MESSAGES, SET_ALARM, ALARM_TIME_NEEDED,
         SET_TIMER, TIMER_DURATION_NEEDED, SHOW_ALARMS, SHOW_TIMERS, TELL_TIME, TELL_DATE, BATTERY,
         FLASHLIGHT, VOLUME, WIFI_SETTINGS, BLUETOOTH_SETTINGS, INTERNET_SETTINGS, CAMERA,
-        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT }
+        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS }
     public static final class Item {
         public final String id, label;
         public final List<String> aliases;
@@ -173,6 +173,12 @@ public final class VoiceRouter {
         if(has(s,"don't","do not","dont","never","చేయకు","చెయ్యకు","తెరవకు","मत खोलो","मत लगाओ","मत करना","मत करो","నాకు వద్దు")
             ||has(active,"no","not","cancel","vaddu","వద్దు","వద్దండి","मत","nahi","नहीं","रहने दो","మానేయ్")
             ||s.endsWith(" కాదు")||s.endsWith(" नहीं")||s.endsWith(" nahi"))return new Command(Kind.STOP);
+        Command media=MediaCommands.parse(s,apps);if(media!=null)return media;
+        if(has(s,"take a photo","take photo","click a photo","click photo","capture photo","capture a photo","take a picture","click a picture","take a selfie","selfie","ఫోటో తీయి","ఫోటో తీయండి","ఫోటో తీయ్","ఫోటో క్లిక్","సెల్ఫీ","फोटो खींचो","फोटो लो","फोटो क्लिक","सेल्फी")){
+            boolean front=has(s,"selfie","front camera","సెల్ఫీ","ఫ్రంట్ కెమెరా","सेल्फी","फ्रंट कैमरा");
+            return new Command(Kind.PHOTO_CAPTURE,front?"front":"back");
+        }
+        if(has(s,"show photos","show my photos","show pictures","open gallery","ఫోటోలు చూపించు","గ్యాలరీ చూపించు","फोटो दिखाओ","गैलरी दिखाओ"))return new Command(Kind.SHOW_PHOTOS);
         if(has(s,"record audio","start recording","record my voice","record voice","audio record","record chey","recording start","ఆడియో రికార్డ్","ఆడియో రికార్డింగ్","రికార్డింగ్ స్టార్ట్","రికార్డ్ చెయ్","రికార్డ్ చేయి","రికార్డింగ్ మొదలుపెట్టు","ఆవాజ్ రికార్డ్","रिकॉर्ड करो","रिकॉर्डिंग शुरू","आवाज़ रिकॉर्ड","आवाज रिकॉर्ड","audio record karo"))return new Command(Kind.RECORD);
         if(eq(s,"tell family","alert family","family ki cheppu","ఇంట్లో వాళ్లకి చెప్పు","ఇంట్లో వాళ్ళకి చెప్పు","ఫ్యామిలీకి చెప్పు","घर वालों को बता दो","घर वालों को बताओ"))return new Command(Kind.FAMILY_ALERT);
         boolean medicine=has(s,"bp tablet","bp medicine","బీపీ","బిపి","बीपी","blood pressure");
@@ -246,7 +252,7 @@ public final class VoiceRouter {
         Command best=alternatives(credible,apps,contacts);
         if(best.kind==Kind.AMBIGUOUS)return best;
         if(best.kind==Kind.STOP&&first.kind!=Kind.STOP)return new Command(Kind.UNKNOWN);
-        if(best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT||best.kind==Kind.SET_ALARM||best.kind==Kind.SET_TIMER||best.kind==Kind.FLASHLIGHT||best.kind==Kind.VOLUME||best.kind==Kind.SMS_DRAFT||best.kind==Kind.WHATSAPP_DRAFT){
+        if(best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT||best.kind==Kind.SET_ALARM||best.kind==Kind.SET_TIMER||best.kind==Kind.FLASHLIGHT||best.kind==Kind.VOLUME||best.kind==Kind.SMS_DRAFT||best.kind==Kind.WHATSAPP_DRAFT||best.kind==Kind.PHOTO_CAPTURE){
             if(!first.key().equals(best.key())||(top>=0&&top<0.45f))return new Command(Kind.AMBIGUOUS);
         }
         if(first.kind!=Kind.UNKNOWN&&!first.key().equals(best.key()))return new Command(Kind.AMBIGUOUS);

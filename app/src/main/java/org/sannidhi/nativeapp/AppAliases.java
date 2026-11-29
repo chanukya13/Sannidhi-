@@ -19,6 +19,12 @@ public final class AppAliases {
         add("com.android.chrome","Chrome","క్రోమ్","क्रोम","browser","బ్రౌజర్","ब्राउज़र");
         add("org.telegram.messenger","Telegram","టెలిగ్రామ్","टेलीग्राम","టెలీగ్రామ్","टेलिग्राम");
         add("com.snapchat.android","Snapchat","స్నాప్‌చాట్","स्नैपचैट","snap chat","స్నాప్ చాట్");
+        add("com.google.android.apps.youtube.music","YouTube Music","యూట్యూబ్ మ్యూజిక్","यूट्यूब म्यूज़िक","youtube music","you tube music","यूट्यूब म्यूजिक");
+        add("com.jio.media.jiobeats","JioSaavn","జియో సావన్","जियो सावन","jio saavn","saavn");
+        add("com.gaana","Gaana","గానా","गाना ऐप","gaana");
+        add("com.amazon.mp3","Amazon Music","అమెజాన్ మ్యూజిక్","अमेज़न म्यूजिक");
+        add("com.apple.android.music","Apple Music","ఆపిల్ మ్యూజిక్","एप्पल म्यूजिक");
+        add("com.soundcloud.android","SoundCloud","సౌండ్‌క్లౌడ్","साउंडक्लाउड");
         add("com.spotify.music","Spotify","స్పాటిఫై","स्पॉटिफ़ाई","स्पॉटिफाई");
         add("com.netflix.mediaclient","Netflix","నెట్‌ఫ్లిక్స్","नेटफ्लिक्स");
         add("com.amazon.mShop.android.shopping","Amazon","అమెజాన్","अमेज़न","अमेजन");

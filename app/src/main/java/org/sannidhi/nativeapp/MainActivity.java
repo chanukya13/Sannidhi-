@@ -23,7 +23,7 @@ import java.util.*;
 
 public final class MainActivity extends Activity {
     private static final int GREEN=0xff14392E, CREAM=0xffFFF7E4, GOLD=0xffFFD990, MUTED=0xffC4DCD0, RED=0xff912F32;
-    private static final int MIC=11,CALL=12,NOTIFY=13,RECORD_MIC=15,CONTACTS_PERMISSION=16,TORCH_PERMISSION=17;
+    private static final int MIC=11,CALL=12,NOTIFY=13,RECORD_MIC=15,CONTACTS_PERMISSION=16,TORCH_PERMISSION=17,PHOTO_PERMISSION=18,PHOTO_CAPTURE_RESULT=19;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private LocalData data;
     private final PhoneDirectory phoneDirectory=new PhoneDirectory();
@@ -51,7 +51,8 @@ public final class MainActivity extends Activity {
     private long listeningStarted=0,callRequestedAt=0,echoGuardUntil=0;
     private String recentSpoken="";
     private boolean requestingCall=false,recordPermissionPending=false,greeted=false,requestingTorch=false;
-    private String pendingTorch="";
+    private String pendingTorch="",pendingPhoto="";
+    private boolean requestingPhoto=false,photoLaunched=false;
     private VoiceRouter.Kind pendingParameter=null;
     private boolean waitingForNotificationAccess=false;
     private String callPermissionTarget="";
@@ -149,7 +150,7 @@ public final class MainActivity extends Activity {
         orb.setOnClickListener(v->onOrb());
         heard=text("",15,MUTED,false);heard.setMaxLines(3);add(root,heard,-2);
         diagnostic=text("",13,MUTED,false);diagnostic.setMaxLines(3);add(root,diagnostic,-2);
-        TextView hint=text(l("పై కుడివైపు సెట్టింగ్స్","ऊपर दाईं ओर सेटिंग्स","Settings at the top right")+"  ·  v1.9",12,MUTED,false);
+        TextView hint=text(l("పై కుడివైపు సెట్టింగ్స్","ऊपर दाईं ओर सेटिंग्स","Settings at the top right")+"  ·  v2.0",12,MUTED,false);
         add(root,hint,-2);
     }
     private void screen(String title,String body,String instructions){
@@ -181,7 +182,7 @@ public final class MainActivity extends Activity {
         if(settings)return;
         if(recorder!=null){finishRecording(true);return;}
         if(recordingStarting){cancelRecordStart();home(false);return;}
-        if(requestingCall||requestingContacts||requestingMic||requestingTorch)return;
+        if(requestingCall||requestingContacts||requestingMic||requestingTorch||requestingPhoto||photoLaunched)return;
         if(speaking){interruptSpeech();return;}
         if(page.equals("action"))home(false);
         if(listening){cancelRecognition();home(false);return;}
@@ -614,7 +615,8 @@ public final class MainActivity extends Activity {
             case SCAN_MESSAGES:case SET_ALARM:case ALARM_TIME_NEEDED:case SET_TIMER:case TIMER_DURATION_NEEDED:
             case SHOW_ALARMS:case SHOW_TIMERS:case TELL_TIME:case TELL_DATE:case BATTERY:
             case FLASHLIGHT:case VOLUME:case WIFI_SETTINGS:case BLUETOOTH_SETTINGS:case INTERNET_SETTINGS:
-            case CAMERA:case SHOW_MESSAGES:case SHOW_CALLS:case SHOW_SETTINGS:case SHOW_HISTORY:case SMS_DRAFT:case WHATSAPP_DRAFT:execute(command);break;
+            case CAMERA:case SHOW_MESSAGES:case SHOW_CALLS:case SHOW_SETTINGS:case SHOW_HISTORY:case SMS_DRAFT:case WHATSAPP_DRAFT:
+            case MEDIA_VIDEO:case MEDIA_MUSIC:case MEDIA_CONTROL:case PHOTO_CAPTURE:case SHOW_PHOTOS:execute(command);break;
             default:home(false);break;
         }
     }
@@ -651,6 +653,11 @@ public final class MainActivity extends Activity {
             case WIFI_SETTINGS:openPhoneAction(new Intent(Settings.ACTION_WIFI_SETTINGS),l("వైఫై సెట్టింగ్స్ తెరుస్తున్నా.","वाईफ़ाई सेटिंग खोल रही हूँ।","Opening Wi-Fi settings."),"Wi-Fi");break;
             case BLUETOOTH_SETTINGS:openPhoneAction(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS),l("బ్లూటూత్ సెట్టింగ్స్ తెరుస్తున్నా.","ब्लूटूथ सेटिंग खोल रही हूँ।","Opening Bluetooth settings."),"Bluetooth");break;
             case INTERNET_SETTINGS:openPhoneAction(new Intent(Settings.ACTION_WIRELESS_SETTINGS),l("ఇంటర్నెట్ సెట్టింగ్స్ తెరుస్తున్నా.","इंटरनेट सेटिंग खोल रही हूँ।","Opening internet settings."),"internet");break;
+            case MEDIA_VIDEO:playVideo(c.message);break;
+            case MEDIA_MUSIC:playMusic(c.target,c.message);break;
+            case MEDIA_CONTROL:controlMedia(c.target);break;
+            case PHOTO_CAPTURE:takePhoto(c.target);break;
+            case SHOW_PHOTOS:showPhotos();break;
             case CAMERA:openPhoneAction(new Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),l("కెమెరా ఓపెన్ చేస్తున్నా.","कैमरा खोल रही हूँ।","Opening camera."),"camera");break;
             case SHOW_MESSAGES:openMessages();break;
             case SHOW_CALLS:openPhoneAction(new Intent(Intent.ACTION_VIEW,android.provider.CallLog.Calls.CONTENT_URI),l("కాల్ హిస్టరీ చూపిస్తున్నా.","कॉल हिस्ट्री खोल रही हूँ।","Opening call history."),"call history");break;
@@ -658,6 +665,143 @@ public final class MainActivity extends Activity {
             case SHOW_HISTORY:announceAction(l("మీ పనుల వివరాలు చూపిస్తున్నా.","आपकी गतिविधियाँ दिखा रही हूँ।","Showing activity history."),()->showHistory(false));break;
             default:home(false);break;
         }
+    }
+    private String videoLabel(String query){return query.isEmpty()?"YouTube":query;}
+    private void playVideo(String query){
+        // No title-to-video-ID guess: the official YouTube search link
+        // preserves the spoken title and lets the user select the video.
+        Intent view=new Intent(Intent.ACTION_VIEW,Uri.parse(query.isEmpty()?"https://www.youtube.com/":"https://www.youtube.com/results?search_query="+Uri.encode(query)));
+        if(appFor(MediaCommands.YOUTUBE)!=null)view.setPackage(MediaCommands.YOUTUBE);
+        String name=videoLabel(query);
+        announceAction(l(name+" కోసం యూట్యూబ్‌లో చూస్తున్నా.",name+" यूट्यूब में ढूँढ रही हूँ।","Searching YouTube for "+name+"."),()->{
+            home(false);
+            try{startActivity(view);data.log("media","YouTube search",name);}
+            catch(Exception e){
+                try{view.setPackage(null);startActivity(view);data.log("media","YouTube search",name);}
+                catch(Exception ignored){feedback(l("యూట్యూబ్ తెరవలేకపోయా.","यूट्यूब नहीं खोल पाई।","YouTube could not be opened."));}
+            }
+        });
+    }
+    private Intent mediaSearch(String query,String pack){
+        Intent intent=new Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH);
+        intent.putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS,query.isEmpty()?"vnd.android.cursor.item/audio":"vnd.android.cursor.item/audio");
+        intent.putExtra(android.app.SearchManager.QUERY,query);
+        if(pack!=null&&!pack.isEmpty())intent.setPackage(pack);
+        return intent;
+    }
+    private List<String> musicOptions(){
+        LinkedHashSet<String> result=new LinkedHashSet<>();
+        for(String p:MediaCommands.musicPackages())if(appFor(p)!=null)result.add(p);
+        try{for(ResolveInfo info:getPackageManager().queryIntentActivities(mediaSearch("",""),0)){
+            if(info.activityInfo!=null&&!info.activityInfo.packageName.equals(getPackageName()))result.add(info.activityInfo.packageName);
+        }}catch(Exception ignored){}
+        return new ArrayList<>(result);
+    }
+    private android.media.session.MediaController activeMedia(String pack){
+        try{
+            android.media.session.MediaSessionManager manager=getSystemService(android.media.session.MediaSessionManager.class);
+            if(manager==null)return null;
+            List<android.media.session.MediaController> controllers=manager.getActiveSessions(new ComponentName(this,GuardianService.class));
+            android.media.session.MediaController first=null;
+            for(android.media.session.MediaController c:controllers){
+                if(!pack.isEmpty()&&!pack.equals(c.getPackageName()))continue;
+                if(first==null)first=c;
+                android.media.session.PlaybackState state=c.getPlaybackState();
+                if(state!=null&&state.getState()==android.media.session.PlaybackState.STATE_PLAYING)return c;
+            }return first;
+        }catch(Exception ignored){return null;}
+    }
+    private void playMusic(String provider,String query){
+        String selected=provider.isEmpty()?data.get("music_provider",""):provider;
+        if(!selected.isEmpty()&&appFor(selected)==null&&!musicOptions().contains(selected)){
+            feedback(l("ఆ మ్యూజిక్ యాప్ ఈ ఫోన్లో లేదు.","वह म्यूज़िक ऐप इस फ़ोन में नहीं है।","That music app is not installed."));return;
+        }
+        android.media.session.MediaController active=activeMedia(selected);
+        if(active!=null){
+            android.media.session.PlaybackState state=active.getPlaybackState();
+            long actions=state==null?0:state.getActions();
+            if(query.isEmpty()&&(actions&android.media.session.PlaybackState.ACTION_PLAY)!=0){
+                try{active.getTransportControls().play();data.log("media","play request",active.getPackageName());feedback(l("మ్యూజిక్ ప్లే చేస్తున్నా.","गाने चला रही हूँ।","Starting playback."));return;}catch(Exception ignored){}
+            }
+            if(!query.isEmpty()&&(actions&android.media.session.PlaybackState.ACTION_PLAY_FROM_SEARCH)!=0){
+                try{active.getTransportControls().playFromSearch(query,new Bundle());data.log("media","play search",query);feedback(l(query+" కోసం ప్లే చెయ్యమని చెప్పా.",query+" चलाने को कहा है।","Playback requested for "+query+"."));return;}catch(Exception ignored){}
+            }
+        }
+        if(selected.isEmpty()){
+            List<String> options=musicOptions();if(!options.isEmpty())selected=options.get(0);
+        }
+        final String pack=selected,search=query;
+        String name=pack.isEmpty()?"Music":(appFor(pack)==null?MediaCommands.label(pack):appFor(pack).label);
+        String label=search.isEmpty()?name:search;
+        announceAction(l(label+" ప్లే చెయ్యడానికి చూస్తున్నా.",label+" चलाने की कोशिश कर रही हूँ।","Requesting playback for "+label+"."),()->{
+            home(false);
+            try{startActivity(mediaSearch(search,pack));data.log("media","play request",label);return;}catch(Exception ignored){}
+            // Some media apps do not implement Android's playback intent.
+            // Search inside the requested service rather than falsely claim playback.
+            if(!pack.isEmpty()){
+                if(!search.isEmpty()){
+                    Intent searchIntent=null;
+                    if(pack.equals(MediaCommands.YOUTUBE_MUSIC))searchIntent=new Intent(Intent.ACTION_VIEW,Uri.parse("https://music.youtube.com/search?q="+Uri.encode(search))).setPackage(pack);
+                    else if(pack.equals("com.spotify.music"))searchIntent=new Intent(Intent.ACTION_VIEW,Uri.parse("https://open.spotify.com/search/"+Uri.encode(search))).setPackage(pack);
+                    else searchIntent=new Intent(Intent.ACTION_SEARCH).setPackage(pack).putExtra(android.app.SearchManager.QUERY,search);
+                    try{startActivity(searchIntent);data.log("media","search opened",label);status(l("పాట కోసం వెతికాను. యాప్‌లో ఎంచుకోండి.","गाना ढूँढा है। ऐप में चुनिए।","Search opened in the music app."));return;}catch(Exception ignored){}
+                }
+                Intent launch=getPackageManager().getLaunchIntentForPackage(pack);
+                if(launch!=null){
+                    try{startActivity(launch);data.log("media","music app opened",name);status(l("మ్యూజిక్ యాప్ తెరిచాను.","म्यूज़िक ऐप खोल दिया।","Music app opened; playback not confirmed."));return;}catch(Exception ignored){}
+                }
+            }
+            feedback(l("పాట ప్లే చేసే యాప్ దొరకలేదు.","गाना चलाने वाला ऐप नहीं मिला।","No compatible music app found."));
+        });
+    }
+    private void controlMedia(String command){
+        android.media.session.MediaController media=activeMedia("");
+        try{
+            if(media!=null){
+                android.media.session.MediaController.TransportControls controls=media.getTransportControls();
+                android.media.session.PlaybackState state=media.getPlaybackState();long actions=state==null?0:state.getActions();
+                boolean done=false;
+                switch(command){
+                    case "pause":if((actions&android.media.session.PlaybackState.ACTION_PAUSE)!=0){controls.pause();done=true;}break;
+                    case "play":if((actions&android.media.session.PlaybackState.ACTION_PLAY)!=0){controls.play();done=true;}break;
+                    case "next":if((actions&android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT)!=0){controls.skipToNext();done=true;}break;
+                    case "previous":if((actions&android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS)!=0){controls.skipToPrevious();done=true;}break;
+                }
+                if(done){data.log("media","playback control",command);feedback(l("పాటకి చెప్పాను.","गाने को कह दिया।","Playback command sent."));return;}
+            }
+            AudioManager audio=getSystemService(AudioManager.class);
+            if(audio==null||(!audio.isMusicActive()&&media==null&&!command.equals("play"))){feedback(l("ఇప్పుడు పాట ప్లే అవ్వట్లేదు.","अभी गाना नहीं चल रहा।","No active playback."));return;}
+            int key=command.equals("pause")?KeyEvent.KEYCODE_MEDIA_PAUSE:command.equals("next")?KeyEvent.KEYCODE_MEDIA_NEXT:command.equals("previous")?KeyEvent.KEYCODE_MEDIA_PREVIOUS:KeyEvent.KEYCODE_MEDIA_PLAY;
+            audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,key));audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,key));
+            data.log("media","playback control request",command);feedback(l("పాటకి చెప్పాను.","गाने को कह दिया।","Playback command sent."));
+        }catch(Exception e){feedback(l("పాట మార్చడం కుదరలేదు.","गाना बदल नहीं पाई।","Playback control unavailable."));}
+    }
+    private void takePhoto(String facing){
+        if(!foreground||settings||photoLaunched)return;
+        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
+            requestingPhoto=true;pendingPhoto=facing;page="photo_permission";
+            requestPermissions(new String[]{Manifest.permission.CAMERA},PHOTO_PERMISSION);return;
+        }
+        String words=l("కెమెరా చూపిస్తున్నా. మూడు సెకన్లలో ఫోటో తీస్తా.","कैमरा खोल रही हूँ। तीन सेकंड में फ़ोटो लूँगी।","Opening the camera. Photo in three seconds.");
+        announceAction(words,()->{
+            home(false);photoLaunched=true;
+            try{startActivityForResult(new Intent(this,VoiceCameraActivity.class).putExtra("language",data.language()).putExtra("facing",facing),PHOTO_CAPTURE_RESULT);}
+            catch(Exception e){photoLaunched=false;feedback(l("కెమెరా తెరవలేకపోయా.","कैमरा नहीं खोल पाई।","Cannot open the camera."));}
+        });
+    }
+    private void showPhotos(){
+        if(Build.VERSION.SDK_INT<29){
+            // On older Android releases, the app saves capture privately.
+            File dir=new File(getFilesDir(),"photos");File[] photos=dir.listFiles((d,n)->n.endsWith(".jpg"));
+            if(photos!=null&&photos.length>0){
+                Arrays.sort(photos,Comparator.comparingLong(File::lastModified).reversed());
+                cancelRecognition();stopSpeech();settings=true;LinearLayout list=settingsLayout("Saved photos");
+                for(File f:photos){ImageView image=new ImageView(this);image.setImageURI(Uri.fromFile(f));image.setAdjustViewBounds(true);add(list,image,-2);}
+                Button back=button("Back to Sannidhi",GREEN);back.setOnClickListener(v->{buildLauncher();home(false);});add(list,back,54);return;
+            }
+        }
+        Intent gallery=new Intent(Intent.ACTION_VIEW,android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+        openPhoneAction(gallery,l("ఫోటోలు చూపిస్తున్నా.","फ़ोटो दिखा रही हूँ।","Opening photos."),"photos");
     }
     private void prepareMessage(VoiceRouter.Command c){
         String number=contactNumber(c.target);
@@ -1030,6 +1174,13 @@ public final class MainActivity extends Activity {
         Switch offline=new Switch(this);offline.setText("Only on-device speech recognition");offline.setTextColor(GREEN);offline.setChecked(data.flag("offline",false));add(list,offline,-2);
         Switch interruptVoice=new Switch(this);interruptVoice.setText("Stop assistant when I speak (supported phones)");interruptVoice.setTextColor(GREEN);interruptVoice.setChecked(data.flag("interrupt_voice",true));add(list,interruptVoice,-2);
         add(list,text("Tap the mic at any time to interrupt speech. Automatic interruption needs the phone's echo cancellation.",13,GREEN,false),-2);
+        section(list,"Music preference");
+        List<String> musicIds=new ArrayList<>();musicIds.add("");musicIds.addAll(musicOptions());
+        ArrayList<String> musicLabels=new ArrayList<>();musicLabels.add("Automatic · installed music app");
+        for(int i=1;i<musicIds.size();i++){String id=musicIds.get(i);VoiceRouter.Item app=appFor(id);musicLabels.add(app==null?MediaCommands.label(id):app.label);}
+        Spinner musicProvider=new Spinner(this);musicProvider.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,musicLabels));
+        musicProvider.setSelection(Math.max(0,musicIds.indexOf(data.get("music_provider",""))));add(list,musicProvider,52);
+        add(list,text("Named music apps override this preference. Playback and search depend on each provider.",13,GREEN,false),-2);
         section(list,"Phone access");
         TextView contactState=text(hasContactsPermission()?"Phone contacts are allowed.":"Phone contacts are not connected.",14,GREEN,false);add(list,contactState,-2);
         Button contactsPermission=button("Allow phone contacts & calls",GOLD);
@@ -1093,7 +1244,7 @@ public final class MainActivity extends Activity {
             if(!proposed.matches("([01][0-9]|2[0-3]):[0-5][0-9]")){reminder.setError("Use HH:mm, for example 21:00");reminder.requestFocus();Toast.makeText(this,"Enter the reminder as HH:mm, e.g. 21:00.",Toast.LENGTH_LONG).show();return;}
             Map<String,String> values=new LinkedHashMap<>();Map<String,Boolean> flags=new LinkedHashMap<>();
             values.put("elder",name);values.put("language",language.getSelectedItemPosition()==0?"te":language.getSelectedItemPosition()==1?"hi":"en");
-            values.put("listen_language",listenValues[listeningLanguage.getSelectedItemPosition()]);values.put("reminder_time",proposed);
+            values.put("listen_language",listenValues[listeningLanguage.getSelectedItemPosition()]);values.put("music_provider",musicIds.get(musicProvider.getSelectedItemPosition()));values.put("reminder_time",proposed);
             ArrayList<String> savedIds=new ArrayList<>();
             for(int i=0;i<ids.size();i++){
                 String member=names.get(i).getText().toString().trim();
@@ -1149,6 +1300,10 @@ public final class MainActivity extends Activity {
                 });
             }else if(callContext&&foreground){feedback(l("కాంటాక్ట్స్ పర్మిషన్ ఇవ్వాలి.","कॉन्टैक्ट्स की अनुमति चाहिए।","Contact permission is needed."));}
             else Toast.makeText(this,"Contacts permission was not granted.",Toast.LENGTH_SHORT).show();
+        }else if(code==PHOTO_PERMISSION){
+            requestingPhoto=false;String facing=pendingPhoto;pendingPhoto="";
+            if(allowed)ui.postDelayed(()->{if(foreground&&!settings&&page.equals("photo_permission"))takePhoto(facing);},300);
+            else if(foreground)feedback(l("ఫోటో కోసం కెమెరా పర్మిషన్ కావాలి.","फ़ोटो के लिए कैमरा की अनुमति चाहिए।","Camera permission is needed."));
         }else if(code==TORCH_PERMISSION){
             requestingTorch=false;String target=pendingTorch;pendingTorch="";
             if(allowed)ui.postDelayed(()->{if(foreground&&!settings&&page.equals("torch_permission"))setTorch(target);},300);
@@ -1171,9 +1326,23 @@ public final class MainActivity extends Activity {
             }
         }else if(code==NOTIFY&&!allowed)Toast.makeText(this,"Background safety and medicine notifications will be unavailable.",Toast.LENGTH_LONG).show();
     }
+    @Override protected void onActivityResult(int code,int result,Intent intent){
+        super.onActivityResult(code,result,intent);
+        if(code!=PHOTO_CAPTURE_RESULT)return;
+        photoLaunched=false;
+        ui.postDelayed(()->{
+            if(!foreground||settings)return;
+            if(result==RESULT_OK){
+                data.log("camera","photo saved","Sannidhi photo");
+                boolean gallery=intent!=null&&"gallery".equals(intent.getStringExtra("photo_location"));
+                feedback(gallery?l("ఫోటో తీశా. గ్యాలరీలో ఉంది.","फ़ोटो खींच ली। गैलरी में है।","Photo taken and saved in Gallery."):l("ఫోటో తీశా. సన్నిధిలో ఉంది.","फ़ोटो खींच ली। सन्निधि में है।","Photo taken and saved in Sannidhi."));
+            }else feedback(l("ఫోటో సేవ్ కాలేదు.","फ़ोटो सेव नहीं हुई।","No photo was saved."));
+        },400);
+    }
     @Override protected void onResume(){
         super.onResume();foreground=true;refreshApps();if(hasContactsPermission())refreshContacts(null);else{phoneDirectory.clear();contactsLoaded=false;}
         if(recorder!=null){showRecordingScreen();return;}
+        if(photoLaunched)return;
         if(waitingForNotificationAccess){
             waitingForNotificationAccess=false;ui.postDelayed(()->{if(foreground&&!settings&&page.equals("home"))scanMessages(false);},1000);return;
         }
@@ -1185,7 +1354,7 @@ public final class MainActivity extends Activity {
         if(recordingStarting)cancelRecordStart();
         // Pausing during a permission prompt or transient overlay is not
         // the same as leaving the visible recorder.
-        if(recorder==null&&!settings&&!requestingMic&&!requestingCall&&!recordPermissionPending&&!requestingContacts&&!requestingTorch)home(false);
+        if(recorder==null&&!settings&&!requestingMic&&!requestingCall&&!recordPermissionPending&&!requestingContacts&&!requestingTorch&&!requestingPhoto&&!photoLaunched)home(false);
     }
     @Override protected void onStop(){
         super.onStop();if(recorder!=null)finishRecording(true);

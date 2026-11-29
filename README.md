@@ -157,6 +157,28 @@ rather than an endless request to repeat. Missing time or an ambiguous
 name can get one targeted clarification. Recognition is still supplied
 by Android; not every phone task can be controlled directly by an app.
 
+## v2.0 entertainment and photos
+
+- "Play Super Batam from YouTube" opens the YouTube search for exactly
+  that spoken title. It does not guess a video ID or claim a video has
+  started. The user may need to select the result.
+- "Play music", "play devotional songs", or "play old Telugu songs on
+  Spotify" requests playback through Android's media-play-from-search
+  intent or an active compatible media session. Choose a preferred
+  installed music app in Settings → Music preference. Named providers
+  override this choice. If a provider does not implement playback
+  requests, the app opens its search or main screen instead.
+- "Next song", "pause music", "resume music", "previous song" request
+  playback controls. Notification access enables active-session control;
+  otherwise the system's media-key dispatch is attempted.
+- "Take a photo", "click a photo from my camera" and "take a selfie"
+  launch Sannidhi's visible camera preview, display a three-second
+  countdown, then take the actual JPEG. Camera permission is required
+  once. Photos save to Pictures/Sannidhi in Gallery on Android 10+;
+  older Android versions save app-private copies. "Show my photos"
+  opens the relevant photo view. The visible Cancel button stops capture.
+  Camera access and third-party media behavior still need device testing.
+
 ## What to test on the phone
 
 | What to try | Expected behavior |

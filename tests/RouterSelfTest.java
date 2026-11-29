@@ -143,6 +143,29 @@ public class RouterSelfTest {
     VoiceRouter.Command wa=VoiceRouter.parse("Send a WhatsApp message to Chinna saying Please call me",apps,contacts);
     check(wa.kind==VoiceRouter.Kind.WHATSAPP_DRAFT&&wa.message.equals("Please call me"),"WhatsApp draft body not call action");
     check(VoiceRouter.parse("Do not send a message to Chinna saying I am home",apps,contacts).kind==VoiceRouter.Kind.STOP,"negated message does not draft");
+    VoiceRouter.Command video=VoiceRouter.parse("Play Super Batam from YouTube",apps,contacts);
+    check(video.kind==VoiceRouter.Kind.MEDIA_VIDEO&&video.message.equals("super batam"),"user YouTube title request");
+    VoiceRouter.Command music=VoiceRouter.parse("Play music",apps,contacts);
+    check(music.kind==VoiceRouter.Kind.MEDIA_MUSIC&&music.target.isEmpty(),"generic music uses preference");
+    VoiceRouter.Command ytMusic=VoiceRouter.parse("Play devotional songs on YouTube Music",apps,contacts);
+    check(ytMusic.kind==VoiceRouter.Kind.MEDIA_MUSIC&&ytMusic.target.equals(MediaCommands.YOUTUBE_MUSIC)&&ytMusic.message.equals("devotional songs"),"YouTube Music distinct provider");
+    VoiceRouter.Command spotify=VoiceRouter.parse("Play old Telugu songs on Spotify",apps,contacts);
+    check(spotify.kind==VoiceRouter.Kind.MEDIA_MUSIC&&spotify.target.equals("com.spotify.music")&&spotify.message.equals("old telugu songs"),"Spotify song search");
+    check(VoiceRouter.parse("యూట్యూబ్ లో సూపర్ బాటమ్ ప్లే చెయ్",apps,contacts).kind==VoiceRouter.Kind.MEDIA_VIDEO,"Telugu video");
+    check(VoiceRouter.parse("यूट्यूब म्यूजिक पर भजन बजाओ",apps,contacts).kind==VoiceRouter.Kind.MEDIA_MUSIC,"Hindi devotional music");
+    check(VoiceRouter.parse("pause music",apps,contacts).target.equals("pause"),"pause music");
+    check(VoiceRouter.parse("next song",apps,contacts).target.equals("next"),"next track");
+    check(VoiceRouter.parse("resume music",apps,contacts).target.equals("play"),"resume music");
+    check(VoiceRouter.parse("play music from JioSaavn",apps,contacts).target.equals("com.jio.media.jiobeats"),"alternate music provider");
+    check(VoiceRouter.parse("don't play music",apps,contacts).kind==VoiceRouter.Kind.STOP,"negated music");
+    check(VoiceRouter.parse("click a photo from my camera",apps,contacts).kind==VoiceRouter.Kind.PHOTO_CAPTURE,"user photo capture phrase");
+    check(VoiceRouter.parse("take a selfie",apps,contacts).target.equals("front"),"front camera selfie");
+    check(VoiceRouter.parse("ఫోటో తీయి",apps,contacts).kind==VoiceRouter.Kind.PHOTO_CAPTURE,"Telugu automatic photo");
+    check(VoiceRouter.parse("फोटो खींचो",apps,contacts).kind==VoiceRouter.Kind.PHOTO_CAPTURE,"Hindi automatic photo");
+    check(VoiceRouter.parse("show my photos",apps,contacts).kind==VoiceRouter.Kind.SHOW_PHOTOS,"show gallery");
+    check(VoiceRouter.finalCommand(List.of("hello","take a photo"),null,apps,contacts).kind==VoiceRouter.Kind.AMBIGUOUS,"alternate alone cannot capture photo");
+    check(VoiceRouter.parse("do not take a photo",apps,contacts).kind==VoiceRouter.Kind.STOP,"negated photo");
+    check(VoiceRouter.parse("play recordings",apps,contacts).kind==VoiceRouter.Kind.PLAY_RECORDINGS,"recordings preserved");
     System.out.println(count+" checks passed");
   }
 }
