@@ -45,7 +45,7 @@ jobs:
       - name: Test local intent routing and guardian rules
         run: |
           mkdir -p /tmp/sannidhi-tests
-          javac -encoding UTF-8 -d /tmp/sannidhi-tests app/src/main/java/org/sannidhi/nativeapp/VoiceRouter.java app/src/main/java/org/sannidhi/nativeapp/SafetyRules.java app/src/main/java/org/sannidhi/nativeapp/AppAliases.java tests/RouterSelfTest.java tests/SafetyRulesSelfTest.java
+          javac -encoding UTF-8 -d /tmp/sannidhi-tests app/src/main/java/org/sannidhi/nativeapp/VoiceRouter.java app/src/main/java/org/sannidhi/nativeapp/SafetyRules.java app/src/main/java/org/sannidhi/nativeapp/AppAliases.java app/src/main/java/org/sannidhi/nativeapp/FlowCommandSession.java tests/RouterSelfTest.java tests/SafetyRulesSelfTest.java
           java -cp /tmp/sannidhi-tests org.sannidhi.nativeapp.RouterSelfTest
           java -cp /tmp/sannidhi-tests org.sannidhi.nativeapp.SafetyRulesSelfTest
       - name: Build signed debug APK

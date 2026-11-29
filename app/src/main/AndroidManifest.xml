@@ -15,6 +15,7 @@
         <package android:name="com.whatsapp.w4b" />
         <package android:name="com.openai.chatgpt" />
         <package android:name="com.github.android" />
+        <package android:name="com.wispr.flowapp" />
         <package android:name="com.instagram.android" />
         <package android:name="com.instagram.lite" />
         <package android:name="com.google.android.youtube" />
@@ -23,7 +24,7 @@
     </queries>
     <application android:theme="@style/AppTheme" android:label="Sannidhi"
         android:allowBackup="false" android:usesCleartextTraffic="false" android:icon="@drawable/ic_launcher">
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:screenOrientation="portrait">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

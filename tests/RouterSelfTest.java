@@ -107,6 +107,24 @@ public class RouterSelfTest {
     check(VoiceRouter.fuzzyInstalledApp("don't open githb",github).kind==VoiceRouter.Kind.UNKNOWN,"fuzzy negative command blocked");
     check(VoiceRouter.fuzzyInstalledApp("call githb",github).kind==VoiceRouter.Kind.UNKNOWN,"fuzzy never calls");
     check(VoiceRouter.fuzzyInstalledApp("open something else",github).kind==VoiceRouter.Kind.UNKNOWN,"unrelated app not guessed");
+    FlowCommandSession flow=new FlowCommandSession();
+    flow.arm(100);check(flow.active()&&!flow.ready(5000,false),"Flow empty session does nothing");
+    flow.update("Open GitHub",11,200);
+    check(!flow.ready(1000,false),"Flow commit waits for stable text");
+    check(!flow.ready(2000,true),"Flow composing text is never dispatched");
+    check(flow.consume(2000,false).equals("Open GitHub"),"Flow completed transcript auto submits");
+    check(flow.consume(4000,false).isEmpty()&&!flow.active(),"Flow transcript consumed exactly once");
+    flow.arm(5000);flow.update("O",1,5100);flow.update("Op",1,5200);flow.update("Open",2,5300);flow.update("Open ",1,5400);flow.update("Open G",1,5500);flow.update("Open Gi",1,5600);
+    check(!flow.ready(9000,false),"Flow manual incremental typing does not auto submit");
+    check(flow.consumeExplicit("Open GitHub",9000).equals("Open GitHub"),"Flow keyboard Go is explicit");
+    flow.arm(10000);flow.update("Call Chinna",11,11000);flow.update("Call Chinna.",1,11100);
+    check(flow.consume(13000,false).equals("Call Chinna."),"Flow final punctuation preserves bulk insertion");
+    flow.arm(14000);flow.update("Open GitHub",11,14100);flow.cancel();
+    check(flow.consume(16000,false).isEmpty(),"Flow cancellation prevents stale action");
+    flow.arm(17000);flow.update("Call Chinna",11,18000);
+    check(flow.expired(17000+FlowCommandSession.MAX_MS)&&flow.consume(17000+FlowCommandSession.MAX_MS,false).isEmpty(),"Flow expired session cannot act");
+    flow.arm(140000);flow.update("Open GitHub",11,140100);flow.update("",0,140200);
+    check(!flow.ready(145000,false),"Flow cleared transcript does nothing");
     System.out.println(count+" checks passed");
   }
 }

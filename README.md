@@ -83,16 +83,24 @@ connection and the relevant language pack.
   acoustic echo cancellation or the first part of an interruption may be
   missed, so tap-to-interrupt remains available. Interruption samples are
   never stored or sent.
-- **Wispr Flow mode:** install the official Android Flow app and configure
-  its languages and family dictionary. Enable Wispr Flow dictation mode in
-  Sannidhi Settings. Tap the orb, focus the command field, dictate with
-  Flow Bubble, stop dictation and run the completed text. This is official
-  app-to-text-field integration, not an embedded transcription API. No key
-  is embedded and no third-party AI API is used. Native Android voice input
-  remains available with Flow mode off. Flow docs:
-  https://docs.wisprflow.ai/articles/8858845757
+- **Wispr Flow mode (v1.7):** install and set up the official Android app
+  (package com.wispr.flowapp; Android 13 or newer, internet required).
+  Sannidhi detects its installation and uses it by default if not explicitly
+  disabled. In Settings, the caregiver may open the official Play listing
+  or Flow setup. No third-party installation or permission grant is automatic.
+  Tap Sannidhi's home microphone: an inline editable field gets focus and
+  the keyboard appears, revealing the official Flow Bubble. Tap the Bubble,
+  dictate, then tap Flow's Done checkmark. Sannidhi consumes the completed
+  text once after a short stability delay, dismisses the keyboard, and
+  executes the recognized command without a separate Run Command screen.
+  The main orb cancels the armed session. Ordinary manual typing requires
+  the keyboard Go action; the explicit text test remains in caregiver settings.
+  Native recognition remains the fallback if Flow is absent/off or offline-only
+  recognition is enabled. This uses official app-to-text-field integration,
+  not an embedded Wispr transcription API or a programmatic Bubble trigger.
+  Flow docs: https://docs.wisprflow.ai/articles/6391241694
 
-## v1.6 test checklist
+## v1.7 test checklist
 
 1. Open the top-right settings gear. Edit **Name shown on home screen**.
    Check the live name preview. Tap the fixed **Save all changes & return**
@@ -115,7 +123,7 @@ connection and the relevant language pack.
 
 Native Android recognition is still dependent on the installed speech
 service and language models. No unverified Wispr API key is claimed;
-the official Flow Android dictation field remains available.
+the official Flow Android dictation integration is inline on Home.
 
 ## What to test on the phone
 
