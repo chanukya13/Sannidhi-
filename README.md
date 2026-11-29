@@ -83,24 +83,21 @@ connection and the relevant language pack.
   acoustic echo cancellation or the first part of an interruption may be
   missed, so tap-to-interrupt remains available. Interruption samples are
   never stored or sent.
-- **Wispr Flow mode (v1.7):** install and set up the official Android app
-  (package com.wispr.flowapp; Android 13 or newer, internet required).
-  Sannidhi detects its installation and uses it by default if not explicitly
-  disabled. In Settings, the caregiver may open the official Play listing
-  or Flow setup. No third-party installation or permission grant is automatic.
-  Tap Sannidhi's home microphone: an inline editable field gets focus and
-  the keyboard appears, revealing the official Flow Bubble. Tap the Bubble,
-  dictate, then tap Flow's Done checkmark. Sannidhi consumes the completed
-  text once after a short stability delay, dismisses the keyboard, and
-  executes the recognized command without a separate Run Command screen.
-  The main orb cancels the armed session. Ordinary manual typing requires
-  the keyboard Go action; the explicit text test remains in caregiver settings.
-  Native recognition remains the fallback if Flow is absent/off or offline-only
-  recognition is enabled. This uses official app-to-text-field integration,
-  not an embedded Wispr transcription API or a programmatic Bubble trigger.
-  Flow docs: https://docs.wisprflow.ai/articles/6391241694
+- **Voice-only home (v1.8):** Tap the microphone once and speak when the
+  listening indicator appears. The Android speech service captures voice
+  directly in the background of this app, and Sannidhi routes the final
+  recognised command automatically. There is no editable command field,
+  keyboard, Run button or separate voice page. The microphone permission
+  is requested once if needed. Flow installation is not required.
+- **Wispr Flow integration status:** the former text-field/Bubble
+  workaround was removed. The public Wispr Android help describes
+  inserting dictation into an editable field, not a callable transcription
+  endpoint for this voice-only UI. A documented, authorized Wispr API/SDK
+  would be required to replace the current Android speech engine. No
+  Wispr API key or undocumented endpoint is embedded or used.
+  Reference: https://docs.wisprflow.ai/articles/8858845757
 
-## v1.7 test checklist
+## v1.8 test checklist
 
 1. Open the top-right settings gear. Edit **Name shown on home screen**.
    Check the live name preview. Tap the fixed **Save all changes & return**
@@ -116,14 +113,13 @@ connection and the relevant language pack.
    spellings. Installed-app lookup handles narrowly bounded spelling
    mistakes only when one installed app uniquely matches. Calls are never
    resolved using fuzzy spelling.
-4. If speech still fails, use **Settings → Test command without microphone**
-   and type the same command. This tests routing separately from audio.
-   The Settings diagnostic also displays the actual latest transcript,
-   language, recognition alternatives and engine error in memory only.
+4. Use **Settings → Test voice microphone** to test the same in-app
+   recognition path. The Settings diagnostic displays the actual latest
+   transcript, language, alternatives and engine error in memory only.
 
 Native Android recognition is still dependent on the installed speech
-service and language models. No unverified Wispr API key is claimed;
-the official Flow Android dictation integration is inline on Home.
+service and language models. No Wispr API key is claimed.
+The home microphone never opens a text input or Flow Bubble.
 
 ## What to test on the phone
 

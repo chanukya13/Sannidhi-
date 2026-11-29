@@ -23,7 +23,7 @@ import java.util.*;
 
 public final class MainActivity extends Activity {
     private static final int GREEN=0xff14392E, CREAM=0xffFFF7E4, GOLD=0xffFFD990, MUTED=0xffC4DCD0, RED=0xff912F32;
-    private static final int MIC=11,CALL=12,NOTIFY=13,SYSTEM_VOICE=14,RECORD_MIC=15,CONTACTS_PERMISSION=16;
+    private static final int MIC=11,CALL=12,NOTIFY=13,RECORD_MIC=15,CONTACTS_PERMISSION=16;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private LocalData data;
     private final PhoneDirectory phoneDirectory=new PhoneDirectory();
@@ -42,21 +42,15 @@ public final class MainActivity extends Activity {
     private LinearLayout root;
     private TextView clock,battery,headline,detail,cue,heard,diagnostic,brand;
     private Button orb;
-    private static final String FLOW_PACKAGE="com.wispr.flowapp";
-    private final FlowCommandSession flowSession=new FlowCommandSession();
-    private EditText flowField;
-    private boolean flowEditing=false;
-    private Runnable flowCommitTask,flowTimeoutTask;
-    private int flowGeneration=0;
     private final BargeInMonitor bargeIn=new BargeInMonitor();
     private TextToSpeech tts;
     private SpeechRecognizer recognizer;
-    private boolean foreground=false,settings=false,listening=false,speaking=false,ttsReady=false,externalVoice=false,requestingMic=false;
+    private boolean foreground=false,settings=false,listening=false,speaking=false,ttsReady=false,requestingMic=false;
     private int speechGeneration=0,recognitionGeneration=0,recognitionAttempts=0;
     private static final long INITIAL_LISTEN_MS=15000, SPEECH_LIMIT_MS=45000;
     private long listeningStarted=0,callRequestedAt=0,echoGuardUntil=0;
     private String recentSpoken="";
-    private boolean requestingCall=false,voiceResultPending=false,recordPermissionPending=false,greeted=false;
+    private boolean requestingCall=false,recordPermissionPending=false,greeted=false;
     private String callPermissionTarget="";
     private Runnable recognitionRestart;
     private Runnable silenceTimer,ttsAfter;
@@ -126,7 +120,7 @@ public final class MainActivity extends Activity {
         ui.post(ticker);
     }
     private void buildLauncher(){
-        cancelFlowSession();settings=false;root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setGravity(Gravity.CENTER_HORIZONTAL);
+        settings=false;root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackgroundColor(GREEN);root.setPadding(dp(22),dp(18),dp(22),dp(12));root.setFocusableInTouchMode(true);
         setContentView(root);
         LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
@@ -150,33 +144,9 @@ public final class MainActivity extends Activity {
         circle.gravity=Gravity.CENTER;circle.topMargin=dp(14);centre.addView(orb,circle);
         orb.setBackground(round(GOLD,100));
         orb.setOnClickListener(v->onOrb());
-        // The Flow Bubble needs a real, focused editable field. This small
-        // inline field exists only on the home screen and is shown on mic tap.
-        flowField=new EditText(this);flowField.setSingleLine(true);flowField.setTextSize(18);flowField.setTextColor(GREEN);flowField.setHintTextColor(0xff65796c);
-        flowField.setBackground(round(CREAM,14));flowField.setPadding(dp(12),dp(9),dp(12),dp(9));
-        flowField.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        flowField.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO|android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        flowField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        flowField.setHint(l("మీ మాట ఇక్కడ కనిపిస్తుంది","आपकी बात यहाँ दिखेगी","Your words appear here"));
-        flowField.setContentDescription(l("మీ మాట","आपकी बात","Dictated command"));
-        flowField.setVisibility(View.GONE);add(root,flowField,54);
-        flowField.addTextChangedListener(new android.text.TextWatcher(){
-            @Override public void beforeTextChanged(CharSequence text,int start,int count,int after){}
-            @Override public void onTextChanged(CharSequence text,int start,int before,int count){
-                if(flowEditing||!flowSession.active())return;
-                flowSession.update(text.toString(),count,SystemClock.elapsedRealtime());
-                scheduleFlowCommit();
-            }
-            @Override public void afterTextChanged(android.text.Editable e){}
-        });
-        flowField.setOnEditorActionListener((v,action,event)->{
-            if(action!=android.view.inputmethod.EditorInfo.IME_ACTION_GO||!flowSession.active()||!foreground||settings||!page.equals("flow"))return false;
-            String words=flowSession.consumeExplicit(flowField.getText().toString(),SystemClock.elapsedRealtime());
-            if(!words.isEmpty())dispatchFlow(words);return true;
-        });
         heard=text("",15,MUTED,false);heard.setMaxLines(3);add(root,heard,-2);
         diagnostic=text("",13,MUTED,false);diagnostic.setMaxLines(3);add(root,diagnostic,-2);
-        TextView hint=text(l("పై కుడివైపు సెట్టింగ్స్","ऊपर दाईं ओर सेटिंग्स","Settings at the top right")+"  ·  v1.7",12,MUTED,false);
+        TextView hint=text(l("పై కుడివైపు సెట్టింగ్స్","ऊपर दाईं ओर सेटिंग्स","Settings at the top right")+"  ·  v1.8",12,MUTED,false);
         add(root,hint,-2);
     }
     private void screen(String title,String body,String instructions){
@@ -188,14 +158,14 @@ public final class MainActivity extends Activity {
         battery.setVisibility(page.equals("home")?View.VISIBLE:View.GONE);
         heard.setText(lastHeard.isEmpty()?"":l("విన్న మాట: ","सुना: ","Heard: ")+lastHeard);
         diagnostic.setText(lastStatus);
-        orb.setText(recorder!=null||flowSession.active()?"■":listening?"●":"🎙");
+        orb.setText(recorder!=null?"■":listening?"●":"🎙");
         orb.setBackground(round(recorder!=null?RED:GOLD,100));
         orb.setTextColor(recorder!=null?CREAM:GREEN);
-        orb.setContentDescription(recorder!=null?"Stop recording":flowSession.active()?"Cancel dictation":listening?"Stop listening":"Start listening");
+        orb.setContentDescription(recorder!=null?"Stop recording":listening?"Stop listening":"Start listening");
     }
     private void status(String value){lastStatus=value;if(diagnostic!=null&&!settings)diagnostic.setText(value);}
     private void home(boolean clearTranscript){
-        cancelFlowSession();cancelRecognition();stopSpeech();page="home";recognitionAttempts=0;listeningStarted=0;contactRetry=false;clarifyingCall=false;clarificationAttempts=0;
+        cancelRecognition();stopSpeech();page="home";recognitionAttempts=0;listeningStarted=0;contactRetry=false;clarifyingCall=false;clarificationAttempts=0;
         if(clearTranscript){lastHeard="";lastStatus="";}
         if(settings)return;
         String name=data.elder();
@@ -208,95 +178,14 @@ public final class MainActivity extends Activity {
         if(settings)return;
         if(recorder!=null){finishRecording(true);return;}
         if(recordingStarting){cancelRecordStart();home(false);return;}
-        if(externalVoice||requestingCall||requestingContacts||voiceResultPending)return;
+        if(requestingCall||requestingContacts||requestingMic)return;
         if(speaking){interruptSpeech();return;}
         if(page.equals("action"))home(false);
-        if(flowSession.active()){home(false);return;}
-        if(useFlow()){beginFlowOnHome();return;}
         if(listening){cancelRecognition();home(false);return;}
-        if(page.equals("home")){page="listen";lastHeard="";lastStatus="";}
+        page="listen";lastHeard="";lastStatus="";clarifyingCall=false;contactRetry=false;clarificationAttempts=0;
         listeningStarted=0;recognitionAttempts=0;
+        screen(l("చెప్పండి","जी, बताइए","I'm listening"),l("ఏం చేయమంటారు?","क्या कर दूँ?","What would you like me to do?"),"");
         startRecognition();
-    }
-
-    private boolean flowInstalled(){
-        if(Build.VERSION.SDK_INT<33)return false;
-        try{getPackageManager().getPackageInfo(FLOW_PACKAGE,0);return true;}catch(Exception ignored){return false;}
-    }
-    private boolean useFlow(){return flowInstalled()&&data.flag("flow_input",true)&&!data.flag("offline",false);}
-    private android.view.inputmethod.InputMethodManager keyboard(){
-        return (android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
-    }
-    private void beginPreferredListening(){
-        if(useFlow())beginFlowOnHome();else startRecognition();
-    }
-    private void beginFlowOnHome(){
-        if(!foreground||settings||recorder!=null||flowField==null)return;
-        if(flowSession.active())return;
-        cancelRecognition();stopSpeech();cancelFlowSession();
-        flowSession.arm(SystemClock.elapsedRealtime());int gen=++flowGeneration;
-        page="flow";lastHeard="";lastStatus="";
-        screen(l("చెప్పండి","जी, बोलिए","Go ahead"),
-            l("ఫ్లో గుర్తు నొక్కి మాట్లాడండి","फ़्लो के निशान को दबाकर बोलिए","Tap the Flow Bubble and speak"),
-            l("మాట పూర్తయ్యాక ఫ్లో టిక్ నొక్కండి","बोलकर फ़्लो का टिक दबाइए","Tap Flow’s checkmark when finished"));
-        flowEditing=true;flowField.setText("");flowField.setVisibility(View.VISIBLE);flowEditing=false;
-        // The same launcher stays visible; reduce the orb while the keyboard
-        // is up so the transcript field and cancel control fit on small phones.
-        LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)orb.getLayoutParams();lp.width=dp(82);lp.height=dp(82);orb.setLayoutParams(lp);
-        orb.setText("■");orb.setContentDescription("Cancel dictation");
-        flowField.requestFocus();
-        flowField.postDelayed(()->{
-            if(gen==flowGeneration&&flowSession.active()&&foreground){
-                flowField.requestFocus();android.view.inputmethod.InputMethodManager imm=keyboard();
-                if(imm!=null)imm.showSoftInput(flowField,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
-            }
-        },120);
-        flowTimeoutTask=()->{if(gen==flowGeneration&&flowSession.expired(SystemClock.elapsedRealtime())){home(false);}};
-        ui.postDelayed(flowTimeoutTask,FlowCommandSession.MAX_MS+50);
-    }
-    private boolean flowComposing(){
-        return flowField!=null&&android.view.inputmethod.BaseInputConnection.getComposingSpanStart(flowField.getText())>=0;
-    }
-    private void scheduleFlowCommit(){
-        if(flowCommitTask!=null)ui.removeCallbacks(flowCommitTask);
-        if(!flowSession.hasCandidate())return;
-        final int gen=flowGeneration;
-        flowCommitTask=()->{
-            if(gen!=flowGeneration||!flowSession.active()||!foreground||settings||!page.equals("flow"))return;
-            String words=flowSession.consume(SystemClock.elapsedRealtime(),flowComposing());
-            if(!words.isEmpty())dispatchFlow(words);
-            else if(flowSession.hasCandidate()&&!flowSession.expired(SystemClock.elapsedRealtime()))scheduleFlowCommit();
-        };
-        ui.postDelayed(flowCommitTask,FlowCommandSession.STABLE_MS+30);
-    }
-    private void dispatchFlow(String words){
-        if(!foreground||settings||!page.equals("flow")||words.trim().isEmpty())return;
-        cancelFlowSession();page="listen";lastRecognitionLocale="Wispr Flow dictation";
-        // This is final text committed by the external dictation input; no
-        // Sannidhi speech recognizer or second Run button is involved.
-        echoGuardUntil=0;handleResults(Collections.singletonList(words),null);
-    }
-    private void cancelFlowSession(){
-        flowGeneration++;flowSession.cancel();
-        if(flowCommitTask!=null)ui.removeCallbacks(flowCommitTask);flowCommitTask=null;
-        if(flowTimeoutTask!=null)ui.removeCallbacks(flowTimeoutTask);flowTimeoutTask=null;
-        if(flowField!=null&&flowField.getVisibility()==View.VISIBLE){
-            android.view.inputmethod.InputMethodManager imm=keyboard();
-            if(imm!=null)imm.hideSoftInputFromWindow(flowField.getWindowToken(),0);
-            flowEditing=true;flowField.clearFocus();flowField.setText("");flowField.setVisibility(View.GONE);flowEditing=false;
-            if(root!=null)root.requestFocus();
-        }
-        if(orb!=null&&orb.getLayoutParams() instanceof LinearLayout.LayoutParams){
-            LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)orb.getLayoutParams();
-            if(lp.width!=dp(130)||lp.height!=dp(130)){lp.width=dp(130);lp.height=dp(130);orb.setLayoutParams(lp);}
-        }
-    }
-    private void openOfficialFlow(){
-        try{
-            Intent launch=getPackageManager().getLaunchIntentForPackage(FLOW_PACKAGE);
-            if(launch!=null){startActivity(launch);return;}
-            startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://play.google.com/store/apps/details?id="+FLOW_PACKAGE)));
-        }catch(Exception e){Toast.makeText(this,"Open Google Play and install Wispr Flow by Wispr Inc.",Toast.LENGTH_LONG).show();}
     }
 
     private void refreshApps(){
@@ -455,7 +344,7 @@ public final class MainActivity extends Activity {
         return input;
     }
     private void startRecognition(){
-        if(!foreground||settings||speaking||recorder!=null||listening||externalVoice||requestingCall)return;
+        if(!foreground||settings||speaking||recorder!=null||listening||requestingCall||requestingContacts||requestingMic)return;
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             requestingMic=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);return;
         }
@@ -478,6 +367,7 @@ public final class MainActivity extends Activity {
                 @Override public void onReadyForSpeech(Bundle params){
                     if(!valid())return;
                     listening=true;orb.setText("●");orb.setContentDescription("Listening");
+                    orb.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                     status(l("వింటున్నా… చెప్పండి.","सुन रही हूँ… बोलिए।","Listening… speak now."));
                     cancelSilence();silenceTimer=()->{if(valid())quietHome();};
                     long remaining=INITIAL_LISTEN_MS-(SystemClock.elapsedRealtime()-listeningStarted);
@@ -528,17 +418,8 @@ public final class MainActivity extends Activity {
     private void quietHome(){
         home(false);status("");
     }
-    private void launchSystemVoice(){
-        if(!foreground||settings||externalVoice||data.flag("offline",false))return;
-        cancelRecognition();externalVoice=true;
-        Intent intent=recognitionIntent();
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT,l("చెప్పండి, ఏం చేయమంటారు?","जी, क्या करना है?","Speak your complete command"));
-        status(l("ఫోన్ వాయిస్ ఇన్‌పుట్ తెరుస్తున్నా…","फ़ोन का वॉइस इनपुट खोल रही हूँ…","Opening Android voice input…"));
-        try{startActivityForResult(intent,SYSTEM_VOICE);}
-        catch(Exception e){externalVoice=false;home(false);status(l("ఫోన్ వాయిస్ సేవ అందుబాటులో లేదు. సెట్టింగ్స్ చూడండి.","फ़ोन की स्पीच सेवा उपलब्ध नहीं है।","Android voice input is unavailable. Check caregiver settings."));}
-    }
     private void recognitionError(int error,boolean heardSpeech){
-        if(!foreground||settings||externalVoice||requestingMic||requestingCall)return;
+        if(!foreground||settings||requestingMic||requestingCall)return;
         long elapsed=SystemClock.elapsedRealtime()-listeningStarted;
         boolean silence=error==SpeechRecognizer.ERROR_NO_MATCH||error==SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
         lastRecognizerError="Speech error "+error+" · "+lastRecognitionLocale;
@@ -573,7 +454,7 @@ public final class MainActivity extends Activity {
         if(listenAgain){
             page="listen";
             screen(prompt,"","");
-            speak(prompt,()->{if(foreground&&!settings&&page.equals("listen"))beginPreferredListening();},true);
+            speak(prompt,()->{if(foreground&&!settings&&page.equals("listen"))startRecognition();},true);
         }else speak(prompt,null,true);
     }
     private void greetIfIdle(){
@@ -638,7 +519,7 @@ public final class MainActivity extends Activity {
             int result=tts.speak(parts[i],i==0?TextToSpeech.QUEUE_FLUSH:TextToSpeech.QUEUE_ADD,audio,id);
             if(result==TextToSpeech.ERROR){completeSpeech(expectedUtterance,true);break;}
         }
-        if(speaking&&!page.equals("action")&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED&&!useFlow()&&data.flag("interrupt_voice",true)){
+        if(speaking&&!page.equals("action")&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED&&data.flag("interrupt_voice",true)){
             boolean canInterrupt=bargeIn.start(()->ui.post(()->{if(gen==speechGeneration&&speaking&&foreground&&!settings)interruptSpeech();}));
             orb.setContentDescription("Interrupt assistant");
             cue.setText(canInterrupt?l("మాట్లాడితే ఆగుతాను","बोलेंगे तो रुक जाऊँगी","Speak to interrupt"):l("మైక్ నొక్కితే ఆగుతాను","माइक दबाएँ, मैं रुक जाऊँगी","Tap mic to interrupt"));
@@ -662,7 +543,7 @@ public final class MainActivity extends Activity {
         screen(l("చెప్పండి","बोलिए जी","Go ahead"),l("వింటున్నా","सुन रही हूँ","I'm listening"),"");
         final int gen=recognitionGeneration;
         ui.postDelayed(()->{if(gen==recognitionGeneration&&foreground&&!settings&&!speaking&&!listening&&page.equals("listen")){
-            beginPreferredListening();
+            startRecognition();
         }},180);
     }
     private void handleResults(List<String> values,float[] confidence){
@@ -697,7 +578,7 @@ public final class MainActivity extends Activity {
         if((command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS)&&VoiceRouter.isCallRequest(lastHeard)&&!contactRetry){
             contactRetry=true;clarifyingCall=true;clarificationAttempts=1;page="clarify";
             String prompt=l("ఎవరికి కాల్ చెయ్యాలి? పేరు చెప్పండి.","किसको कॉल करना है? नाम बताइए।","Who should I call? Say the name.");
-            screen(prompt,"","");speak(prompt,()->{if(foreground&&!settings){page="clarify";beginPreferredListening();}},true);return;
+            screen(prompt,"","");speak(prompt,()->{if(foreground&&!settings){page="clarify";startRecognition();}},true);return;
         }
         if(command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS){
             if(command.kind==VoiceRouter.Kind.UNKNOWN&&VoiceRouter.isOpenRequest(lastHeard)){retry(l("ఆ యాప్ పేరు ఇంకోసారి చెప్పండి.","ऐप का नाम फिर बताइए।","Say the app name once more."));return;}
@@ -707,7 +588,7 @@ public final class MainActivity extends Activity {
             return;
         }
         switch(command.kind){
-            case START: page="listen";speak(l("చెప్పండి.","जी, बोलिए।","Go ahead."),this::beginPreferredListening,true);break;
+            case START: page="listen";speak(l("చెప్పండి.","जी, बोलिए।","Go ahead."),this::startRecognition,true);break;
             case STOP:quietHome();break;
             case REPLAY: if(!lastPrompt.isEmpty())speak(lastPrompt,null,false);else home(false);break;
             case STOP_RECORD:feedback(l("ఇప్పుడు రికార్డింగ్ లేదు.","अभी रिकॉर्डिंग नहीं हो रही है।","There is no active recording."));break;
@@ -857,7 +738,7 @@ public final class MainActivity extends Activity {
         }else if(foreground){feedback(l("రికార్డింగ్ సేవ్ కాలేదు. మళ్లీ ప్రయత్నించండి.","रिकॉर्डिंग सेव नहीं हुई। फिर कोशिश करें।","Recording was not saved. Please try again."));}
     }
     private void checkAlerts(){
-        if(!foreground||settings||!page.equals("home")||listening||speaking||externalVoice||voiceResultPending||requestingCall)return;
+        if(!foreground||settings||!page.equals("home")||listening||speaking||requestingCall)return;
         String alert=data.get("pending_alert","");
         if(!alert.isEmpty()){
             data.set("pending_alert","");stopSpeech();cancelRecognition();
@@ -904,26 +785,6 @@ public final class MainActivity extends Activity {
         input.setInputType(type);input.setPadding(dp(12),dp(12),dp(12),dp(12));input.setBackground(round(0xffE4EBDF,10));add(list,input,-2);
         return input;
     }
-    private void showCommandInput(){
-        cancelRecognition();stopSpeech();settings=true;
-        LinearLayout list=settingsLayout("Test a command");
-        add(list,text(l("ఏం చేయాలో చెప్పండి","बताइए क्या करना है","Say your command"),24,GREEN,true),-2);
-        add(list,text("Type an exact command to test app routing without the microphone. This helps separate speech recognition problems from app launching.",16,GREEN,false),-2);
-        EditText input=field(list,l("మీ మాట","आपकी बात","Your command"),"",android.text.InputType.TYPE_CLASS_TEXT);
-        input.setHint("Open GitHub");
-        Button run=button(l("చెప్పిన పని చెయ్","काम करो","Run command"),GOLD);
-        Runnable submit=()->{
-            String words=input.getText().toString().trim();
-            if(words.isEmpty())return;
-            ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(input.getWindowToken(),0);
-            buildLauncher();home(true);handleResults(Collections.singletonList(words),null);
-        };
-        run.setOnClickListener(v->submit.run());add(list,run,56);
-        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
-        input.setOnEditorActionListener((v,action,event)->{if(action==android.view.inputmethod.EditorInfo.IME_ACTION_GO){submit.run();return true;}return false;});
-        Button back=button(l("వెనక్కి","वापस","Back"),GREEN);back.setOnClickListener(v->{buildLauncher();home(false);});add(list,back,54);
-        input.requestFocus();
-    }
     private void section(LinearLayout list,String label){
         TextView t=text(label,21,GREEN,true);t.setGravity(Gravity.START);add(list,t,-2);
     }
@@ -954,7 +815,7 @@ public final class MainActivity extends Activity {
     }
     private void showSettings(){
         if(recorder!=null){finishRecording(true);}
-        cancelRecordStart();cancelFlowSession();cancelRecognition();stopSpeech();releasePlayer();settings=true;
+        cancelRecordStart();cancelRecognition();stopSpeech();releasePlayer();settings=true;
         LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setBackgroundColor(CREAM);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(CREAM);
         LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);list.setPadding(dp(20),dp(18),dp(20),dp(18));scroll.addView(list);
@@ -997,10 +858,7 @@ public final class MainActivity extends Activity {
         });add(list,preview,54);
         Button voiceSettings=button("Android voice & pronunciation settings",GREEN);
         voiceSettings.setOnClickListener(v->{try{startActivity(new Intent("com.android.settings.TTS_SETTINGS"));}catch(Exception e){Toast.makeText(this,"Open Android Settings and search for text-to-speech.",Toast.LENGTH_LONG).show();}});add(list,voiceSettings,54);
-        Switch flowInput=new Switch(this);flowInput.setText("Use Wispr Flow on the home microphone");flowInput.setTextColor(GREEN);flowInput.setChecked(data.flag("flow_input",flowInstalled()));add(list,flowInput,-2);
-        add(list,text(flowInstalled()?"Wispr Flow is installed. On the home mic, use its Bubble and checkmark; Sannidhi automatically handles the completed command. Offline-only mode takes priority.":"Install and set up the official Flow app once (Android 13+). Until then Sannidhi uses its built-in voice input.",13,GREEN,false),-2);
-        Button flowSetup=button(flowInstalled()?"Open Wispr Flow setup":"Install official Wispr Flow",GREEN);
-        flowSetup.setOnClickListener(v->openOfficialFlow());add(list,flowSetup,54);
+        add(list,text("Voice engine: Android speech recognition. The home mic listens directly; no keyboard, Flow app, or Run Command button is required. Wispr API integration is not configured.",14,GREEN,false),-2);
         Switch offline=new Switch(this);offline.setText("Only on-device speech recognition");offline.setTextColor(GREEN);offline.setChecked(data.flag("offline",false));add(list,offline,-2);
         Switch interruptVoice=new Switch(this);interruptVoice.setText("Stop assistant when I speak (supported phones)");interruptVoice.setTextColor(GREEN);interruptVoice.setChecked(data.flag("interrupt_voice",true));add(list,interruptVoice,-2);
         add(list,text("Tap the mic at any time to interrupt speech. Automatic interruption needs the phone's echo cancellation.",13,GREEN,false),-2);
@@ -1075,7 +933,7 @@ public final class MainActivity extends Activity {
                 values.put("name_"+id,member);values.put("phone_"+id,numbers.get(i).getText().toString());
                 values.put("alias_"+id,aliases.get(i).getText().toString().trim());savedIds.add(id);
             }
-            flags.put("flow_input",flowInput.isChecked());flags.put("interrupt_voice",interruptVoice.isChecked());flags.put("offline",offline.isChecked());flags.put("system_voice",false);flags.put("guardian_enabled",guardian.isChecked());
+            flags.put("flow_input",false);flags.put("interrupt_voice",interruptVoice.isChecked());flags.put("offline",offline.isChecked());flags.put("system_voice",false);flags.put("guardian_enabled",guardian.isChecked());
             if(!data.saveSettings(values,flags,savedIds)){Toast.makeText(this,"Could not save settings. Please try again.",Toast.LENGTH_LONG).show();return;}
             ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(elder.getWindowToken(),0);
             Toast.makeText(this,"Saved · "+data.elder(),Toast.LENGTH_SHORT).show();
@@ -1083,14 +941,8 @@ public final class MainActivity extends Activity {
         });
         section(list,"04 · Tools & recordings");
         add(list,text("Last heard: "+(lastHeard.isEmpty()?"—":lastHeard)+"\nRecognition language: "+(lastRecognitionLocale.isEmpty()?"—":lastRecognitionLocale)+"\nAlternatives: "+(lastAlternatives.isEmpty()?"—":String.join(" | ",lastAlternatives))+"\nEngine status: "+(lastRecognizerError.isEmpty()?"—":lastRecognizerError)+"\nLast dose: "+data.get("last_dose","—")+"\nNext reminder: "+data.get("next_reminder","—"),15,GREEN,false),-2);
-        Button typed=button("Test command without microphone",GREEN);
-        typed.setOnClickListener(v->showCommandInput());add(list,typed,54);
-        Button system=button("Optional: test phone voice input",GREEN);
-        system.setOnClickListener(v->{
-            buildLauncher();home(true);page="listen";
-            if(data.flag("offline",false)){home(false);status("System input may use online speech. Disable offline-only mode first.");return;}
-            launchSystemVoice();
-        });add(list,system,-2);
+        Button system=button("Test voice microphone",GREEN);
+        system.setOnClickListener(v->{buildLauncher();home(true);onOrb();});add(list,system,54);
         Button test=button("Test a suspected scam warning",GREEN);
         test.setOnClickListener(v->{buildLauncher();home(true);data.set("pending_alert",Long.toString(System.currentTimeMillis()));data.log("safety","sample warning","Demo only");checkAlerts();});add(list,test,-2);
         Button audio=button("Play saved recordings",GREEN);audio.setOnClickListener(v->showRecordings());add(list,audio,-2);
@@ -1147,34 +999,24 @@ public final class MainActivity extends Activity {
             }
         }else if(code==NOTIFY&&!allowed)Toast.makeText(this,"Background safety and medicine notifications will be unavailable.",Toast.LENGTH_LONG).show();
     }
-    @Override public void onActivityResult(int code,int result,Intent intent){
-        super.onActivityResult(code,result,intent);
-        if(code==SYSTEM_VOICE){
-            externalVoice=false;voiceResultPending=true;
-            ArrayList<String> values=result==RESULT_OK&&intent!=null?intent.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS):null;
-            float[] confidence=result==RESULT_OK&&intent!=null?intent.getFloatArrayExtra(RecognizerIntent.EXTRA_CONFIDENCE_SCORES):null;
-            ui.postDelayed(()->{voiceResultPending=false;if(foreground&&!settings){if(values!=null&&!values.isEmpty())handleResults(values,confidence);else quietHome();}},350);
-        }
-    }
     @Override protected void onResume(){
         super.onResume();foreground=true;refreshApps();if(hasContactsPermission())refreshContacts(null);else{phoneDirectory.clear();contactsLoaded=false;}
         if(recorder!=null){showRecordingScreen();return;}
-        if(flowSession.active()){scheduleFlowCommit();return;}
         greetIfIdle();
-        if(!settings&&recorder==null&&!externalVoice&&!requestingMic&&!requestingCall&&!voiceResultPending)checkAlerts();
+        if(!settings&&recorder==null&&!requestingMic&&!requestingCall)checkAlerts();
     }
     @Override protected void onPause(){
         super.onPause();foreground=false;cancelRecognition();stopSpeech();releasePlayer();
         if(recordingStarting)cancelRecordStart();
         // Pausing during a permission prompt or transient overlay is not
         // the same as leaving the visible recorder.
-        if(recorder==null&&!settings&&!externalVoice&&!requestingMic&&!requestingCall&&!recordPermissionPending&&!requestingContacts&&!voiceResultPending&&!flowSession.active())home(false);
+        if(recorder==null&&!settings&&!requestingMic&&!requestingCall&&!recordPermissionPending&&!requestingContacts)home(false);
     }
     @Override protected void onStop(){
-        super.onStop();if(flowSession.active()){cancelFlowSession();home(false);}if(recorder!=null)finishRecording(true);
+        super.onStop();if(recorder!=null)finishRecording(true);
     }
     @Override protected void onDestroy(){
-        foreground=false;cancelFlowSession();closeSupportProbe();contactsWorker.shutdownNow();phoneDirectory.clear();cancelRecordStart();cancelRecognition();stopSpeech();releasePlayer();if(recorder!=null)finishRecording(true);
+        foreground=false;closeSupportProbe();contactsWorker.shutdownNow();phoneDirectory.clear();cancelRecordStart();cancelRecognition();stopSpeech();releasePlayer();if(recorder!=null)finishRecording(true);
         if(tts!=null)tts.shutdown();ui.removeCallbacksAndMessages(null);super.onDestroy();
     }
     @Override public void onBackPressed(){
