@@ -21,6 +21,7 @@ final class LocalData {
         edit.putString("family_ids",String.join(",",ids));
         return edit.commit();
     }
+    String theme(){return ThemePalette.of(get("theme","default")).id;}
     String listeningLanguage(){return get("listen_language","auto");}
     String language(){return get("language","te");}
     String locale(){return language().equals("hi")?"hi-IN":language().equals("en")?"en-IN":"te-IN";}

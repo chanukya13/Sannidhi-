@@ -335,3 +335,46 @@ third-party media behavior and scheduling under device battery restrictions
 must be checked on the actual phone. Debug APK certificates issued by separate
 CI runners may differ; retain older builds and avoid erasing user data to
 resolve a signature conflict without a backup.
+
+## v2.2 — Recipe playback, accessible theme and simpler settings
+
+- “Play paneer recipe”, “show me paneer recipe”, Telugu “పనీర్ రెసిపీ
+  చూపించు”, Hindi “पनीर रेसिपी दिखाओ”, cooking, tutorial and how-to video
+  requests go to YouTube instead of music. A short localized acknowledgement
+  is spoken before opening the exact search. A saved video link opens its
+  specific video directly. If a compatible active YouTube session actually
+  reports matching media playback, the app confirms it; otherwise it opens
+  the search. No claim that a third-party app played a video merely because
+  Android accepted an intent.
+- Named music requests have an audible acknowledgement; provider search and
+  YouTube search are fallbacks if the relevant player cannot receive the
+  request. Generic music continues the last paused session where supported.
+- Settings now uses seven clear navigation categories (personal appearance,
+  family, daily routines, music, medicine/safety, activities, voice/access).
+  Open just one category; drafts remain when returning to the category menu.
+  Save at the bottom. Original features and stored data remain.
+- Personal & appearance includes Default (original green), Light and Dark.
+  Both home and settings follow the saved theme. Native dark widgets and
+  camera controls use the matching colors. Theme text, cues and buttons
+  pass the JVM contrast checks.
+- Auto speech uses the selected region first, uses the last successful
+  speech language on subsequent utterances, and retries with Indian English
+  if necessary. Supported Android 14+ bilingual switching is limited to
+  installed language models. More recipe/title bias words, longer pauses,
+  and a single retry are provided; only a repeated partial received after
+  end-of-speech and a recognizer failure can recover a **video search**.
+  No partial result can execute calls, camera, messages, recording, alarms
+  or routine changes.
+- Android's documented RecognitionService interface is used. Automatic
+  voice mode checks whether the official Wispr Flow Android package
+  advertises a compatible exported service. If none is present, Android
+  speech recognition is used and the settings screen says so. The public
+  Wispr Android dictation documentation describes the floating bubble;
+  no documented direct audio API for this integration was provided.
+  Sannidhi does not acquire private tokens, use reverse-engineered APIs,
+  insert editable text fields, or claim a Wispr connection when unavailable.
+  An organizer-provided official API specification is needed for a true
+  direct Wispr transcription backend. No keys are required to build or run.
+- GitHub Actions builds on the previously verified Ubuntu 24.04/SDK 35
+  runner. Four local self-test suites cover previous behavior and new
+  recipe, speech recovery, language fallback and theme contrast checks.

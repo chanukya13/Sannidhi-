@@ -26,11 +26,17 @@ public final class MainActivity extends Activity {
     private static final int MIC=11,CALL=12,NOTIFY=13,RECORD_MIC=15,CONTACTS_PERMISSION=16,TORCH_PERMISSION=17,PHOTO_PERMISSION=18,PHOTO_CAPTURE_RESULT=19;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private LocalData data;
+    private ThemePalette palette=ThemePalette.of("default");
+    private LinearLayout settingsShellView,settingsDashboard,settingsActivePanel;
+    private ScrollView settingsScroll;
+    private final List<LinearLayout> settingsPanels=new ArrayList<>();
+    private boolean inSettingsDetail=false;
+
     private final PhoneDirectory phoneDirectory=new PhoneDirectory();
     private final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean requestingContacts=false,contactRetry=false,clarifyingCall=false,contactsLoaded=false;
     private int clarificationAttempts=0;
-    private String lastRecognitionLocale="";
+    private String lastRecognitionLocale="",lastSuccessfulSpeechLocale="",detectedSpeechLocale="";
     private String lastRecognizerError="";
     private List<String> lastAlternatives=Collections.emptyList();
     private final Set<String> installedSpeechModels=new HashSet<>();
@@ -45,6 +51,7 @@ public final class MainActivity extends Activity {
     private final BargeInMonitor bargeIn=new BargeInMonitor();
     private TextToSpeech tts;
     private SpeechRecognizer recognizer;
+    private boolean usingWisprService=false;
     private boolean foreground=false,settings=false,listening=false,speaking=false,ttsReady=false,requestingMic=false;
     private int speechGeneration=0,recognitionGeneration=0,recognitionAttempts=0;
     private static final long INITIAL_LISTEN_MS=15000, SPEECH_LIMIT_MS=45000;
@@ -92,22 +99,24 @@ public final class MainActivity extends Activity {
         GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;
     }
     private TextView text(String value,float size,int color,boolean bold){
-        TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);
+        TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color==GREEN?palette.ink:color==CREAM?palette.homeInk:color==GOLD?palette.homeAccent:color==MUTED?palette.homeMuted:color);
         t.setGravity(Gravity.CENTER);t.setPadding(dp(8),dp(5),dp(8),dp(5));
         if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
         return t;
     }
     private Button button(String label,int color){
         Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextSize(18);
-        b.setTextColor(color==GOLD?GREEN:CREAM);b.setBackground(round(color,14));b.setPadding(dp(12),dp(12),dp(12),dp(12));return b;
+        b.setTextColor(color==GOLD?palette.accentInk:color==GREEN?palette.primaryInk:0xfffff7e4);b.setBackground(round(color==GOLD?palette.accent:color==GREEN?palette.primary:color,14));b.setPadding(dp(12),dp(12),dp(12),dp(12));return b;
     }
     private void add(LinearLayout p,View v,int height){
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,height==-2?-2:dp(height));
         lp.setMargins(0,dp(6),0,dp(6));p.addView(v,lp);
     }
     @Override public void onCreate(Bundle saved){
-        super.onCreate(saved);data=new LocalData(this);NativeNotifications.setup(this);
-        getWindow().setStatusBarColor(GREEN);getWindow().setNavigationBarColor(GREEN);
+        data=new LocalData(this);palette=ThemePalette.of(data.theme());
+        if(palette.id.equals("dark"))setTheme(R.style.AppThemeDark);
+        super.onCreate(saved);NativeNotifications.setup(this);
+        systemChrome(palette.home,palette.lightChrome);
         refreshApps();buildLauncher();home(false);probeSpeechSupport();
         tts=new TextToSpeech(this,status->ui.post(()->{
             ttsReady=status==TextToSpeech.SUCCESS;
@@ -123,9 +132,16 @@ public final class MainActivity extends Activity {
         }));
         ui.post(ticker);
     }
+    private void systemChrome(int background,boolean light){
+        getWindow().setStatusBarColor(background);getWindow().setNavigationBarColor(background);
+        int flags=getWindow().getDecorView().getSystemUiVisibility();
+        int mask=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(light?(flags|mask):(flags&~mask));
+    }
     private void buildLauncher(){
+        palette=ThemePalette.of(data.theme());settingsShellView=null;settingsDashboard=null;settingsActivePanel=null;settingsPanels.clear();inSettingsDetail=false;
         settings=false;root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setBackgroundColor(GREEN);root.setPadding(dp(22),dp(18),dp(22),dp(12));root.setFocusableInTouchMode(true);
+        root.setBackgroundColor(palette.home);root.setPadding(dp(22),dp(18),dp(22),dp(12));root.setFocusableInTouchMode(true);
         setContentView(root);
         LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
         View spacer=new View(this);top.addView(spacer,new LinearLayout.LayoutParams(dp(58),dp(54)));
@@ -134,9 +150,9 @@ public final class MainActivity extends Activity {
         brand.setOnLongClickListener(v->{showSettings();return true;});
         top.addView(brand,new LinearLayout.LayoutParams(0,dp(54),1));
         ImageButton settingsButton=new ImageButton(this);
-        settingsButton.setBackground(round(GOLD,14));settingsButton.setPadding(dp(12),dp(10),dp(12),dp(10));
+        settingsButton.setBackground(round(palette.accent,14));settingsButton.setPadding(dp(12),dp(10),dp(12),dp(10));
         settingsButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        settingsButton.setImageResource(R.drawable.ic_settings);settingsButton.setColorFilter(GREEN);
+        settingsButton.setImageResource(R.drawable.ic_settings);settingsButton.setColorFilter(palette.accentInk);
         settingsButton.setContentDescription(l("సెట్టింగ్స్","सेटिंग्स","Settings"));
         settingsButton.setOnClickListener(v->showSettings());
         top.addView(settingsButton,new LinearLayout.LayoutParams(dp(58),dp(54)));add(root,top,-2);
@@ -150,7 +166,7 @@ public final class MainActivity extends Activity {
         orb=button("🎙",GOLD);orb.setTextSize(32);orb.setContentDescription(l("వినడం మొదలు","सुनना शुरू करें","Start listening"));
         LinearLayout.LayoutParams circle=new LinearLayout.LayoutParams(dp(130),dp(130));
         circle.gravity=Gravity.CENTER;circle.topMargin=dp(14);centre.addView(orb,circle);
-        orb.setBackground(round(GOLD,100));
+        orb.setBackground(round(palette.accent,100));
         orb.setOnClickListener(v->onOrb());
         heard=text("",15,MUTED,false);heard.setMaxLines(3);add(root,heard,-2);
         diagnostic=text("",13,MUTED,false);diagnostic.setMaxLines(3);add(root,diagnostic,-2);
@@ -158,16 +174,19 @@ public final class MainActivity extends Activity {
     }
     private void screen(String title,String body,String instructions){
         if(settings)return;
-        root.setBackgroundColor(page.equals("alert")?RED:GREEN);
-        getWindow().setStatusBarColor(page.equals("alert")?RED:GREEN);
+        boolean alert=page.equals("alert");
+        root.setBackgroundColor(alert?RED:palette.home);systemChrome(alert?RED:palette.home,!alert&&palette.lightChrome);
+        headline.setTextColor(alert?0xfffff7e4:palette.homeInk);detail.setTextColor(alert?0xfffff7e4:palette.homeInk);
+        cue.setTextColor(alert?0xffffd990:palette.homeAccent);heard.setTextColor(alert?0xfffff7e4:palette.homeMuted);diagnostic.setTextColor(alert?0xfffff7e4:palette.homeMuted);
+        brand.setTextColor(alert?0xffffd990:palette.homeAccent);
         headline.setText(title);detail.setText(body);cue.setText(instructions);
         clock.setVisibility(page.equals("home")?View.VISIBLE:View.GONE);
         battery.setVisibility(page.equals("home")?View.VISIBLE:View.GONE);
         heard.setText(lastHeard.isEmpty()?"":l("విన్న మాట: ","सुना: ","Heard: ")+lastHeard);
         diagnostic.setText(lastStatus);
         orb.setText(recorder!=null?"■":listening?"●":"🎙");
-        orb.setBackground(round(recorder!=null?RED:GOLD,100));
-        orb.setTextColor(recorder!=null?CREAM:GREEN);
+        orb.setBackground(round(recorder!=null?RED:palette.accent,100));
+        orb.setTextColor(recorder!=null?0xfffff7e4:palette.accentInk);
         orb.setContentDescription(recorder!=null?l("రికార్డింగ్ ఆపు","रिकॉर्डिंग रोकें","Stop recording"):listening?l("వినడం ఆపు","सुनना रोकें","Stop listening"):l("వినడం మొదలు","सुनना शुरू करें","Start listening"));
     }
     private void status(String value){lastStatus=value;if(diagnostic!=null&&!settings)diagnostic.setText(value);}
@@ -293,13 +312,7 @@ public final class MainActivity extends Activity {
         if(old!=null){try{old.cancel();old.destroy();}catch(Exception ignored){}}
     }
     private String recognitionLocale(){
-        String selected=data.listeningLanguage();
-        if(selected.equals("en-IN")||selected.equals("te-IN")||selected.equals("hi-IN"))return selected;
-        if(selected.equals("regional"))return data.locale();
-        // English app names are often transcribed more accurately with the
-        // Indian English model. On an actual failure, try the regional model.
-        if(!data.locale().equals("en-IN")&&(bilingualReady()||recognitionAttempts>1||clarificationAttempts>0))return data.locale();
-        return "en-IN";
+        return SpeechRecovery.alternateLocale(data.listeningLanguage(),data.locale(),clarificationAttempts>0?Math.max(2,recognitionAttempts):recognitionAttempts,bilingualReady(),lastSuccessfulSpeechLocale);
     }
     private boolean bilingualReady(){
         return Build.VERSION.SDK_INT>=34&&data.listeningLanguage().equals("auto")&&!data.locale().equals("en-IN")
@@ -330,14 +343,15 @@ public final class MainActivity extends Activity {
         String locale=recognitionLocale();
         lastRecognitionLocale=locale;
         input.putExtra(RecognizerIntent.EXTRA_LANGUAGE,locale);
-        if(bilingualReady()&&recognitionAttempts<=1&&clarificationAttempts==0){
+        if(!usingWisprService&&bilingualReady()&&recognitionAttempts<=1&&clarificationAttempts==0){
+            input.putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION,true);
             input.putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,RecognizerIntent.LANGUAGE_SWITCH_BALANCED);
             input.putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,new ArrayList<>(Arrays.asList("en-IN",data.locale())));
         }
         input.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,8);
         if(Build.VERSION.SDK_INT>=33){
             ArrayList<String> bias=AppAliases.publicBiasWords();
-            bias.addAll(Arrays.asList("play songs","play music","play video from YouTube","YouTube Music","Zoom class","Telegram group","daily reminder","every day at"));
+            bias.addAll(Arrays.asList("play songs","play music","play video from YouTube","YouTube Music","Zoom class","Telegram group","daily reminder","every day at","play paneer recipe","paneer recipe","recipe","cooking video","tutorial","how to make","పనీర్ రెసిపీ","వంట వీడియో","యూట్యూబ్‌లో చూపించు","पनीर रेसिपी","खाना बनाने की विधि","यूट्यूब पर दिखाओ"));
             if(data.flag("offline",false))try{java.util.Iterator<String> keys=new org.json.JSONObject(data.get("favorite_videos","{}")).keys();while(keys.hasNext()&&bias.size()<120)bias.add(keys.next());}catch(Exception ignored){}
             if(data.flag("offline",false)){
                 for(VoiceRouter.Item item:contactItems()){if(bias.size()>=100)break;bias.add(item.label);}
@@ -347,8 +361,8 @@ public final class MainActivity extends Activity {
         input.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
         // These are advisory to the installed speech engine. Give natural
         // pauses more room where supported; do not execute partial guesses.
-        input.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,3000L);
-        input.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,2200L);
+        input.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,3400L);
+        input.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,2600L);
         if(data.flag("offline",false))input.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
         return input;
     }
@@ -363,15 +377,24 @@ public final class MainActivity extends Activity {
         if(offline&&(Build.VERSION.SDK_INT<31||!SpeechRecognizer.isOnDeviceRecognitionAvailable(this))){
             home(false);status(l("ఈ ఫోన్లో ఆఫ్‌లైన్ వాయిస్ లేదు. సెట్టింగ్స్ చూడండి.","इस फ़ोन पर ऑफ़लाइन पहचान उपलब्ध नहीं है।","On-device recognizer unavailable. Check settings."));return;
         }
-        if(!offline&&!SpeechRecognizer.isRecognitionAvailable(this)){
+        ComponentName wispr=!offline&&!data.get("voice_provider","auto").equals("android")?VoiceService.compatibleWispr(this):null;
+        if(!offline&&wispr==null&&!SpeechRecognizer.isRecognitionAvailable(this)){
             home(false);status(l("ఫోన్‌లో మాట వినే సేవ లేదు. సెట్టింగ్స్ చూడండి.","फ़ोन में बोलकर लिखने की सेवा नहीं है। सेटिंग देखें।","Android speech recognition is unavailable. Check Settings."));return;
         }
         cancelRecognition();int generation=++recognitionGeneration;
-        recognitionAttempts++;
+        recognitionAttempts++;detectedSpeechLocale="";
         try{
-            recognizer=offline&&Build.VERSION.SDK_INT>=31?SpeechRecognizer.createOnDeviceSpeechRecognizer(this):SpeechRecognizer.createSpeechRecognizer(this);
+            usingWisprService=wispr!=null&&recognitionAttempts==1&&clarificationAttempts==0;
+            recognizer=offline&&Build.VERSION.SDK_INT>=31?SpeechRecognizer.createOnDeviceSpeechRecognizer(this):usingWisprService?SpeechRecognizer.createSpeechRecognizer(this,wispr):SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(new RecognitionListener(){
-                boolean heardSpeech=false;
+                boolean heardSpeech=false,ended=false;
+                String stablePartial="";int repeatPartial=0;
+                boolean recoverVideoSearch(){
+                    VoiceRouter.Command recovered=SpeechRecovery.videoSearch(stablePartial,repeatPartial,ended,apps);
+                    if(recovered==null)return false;
+                    lastHeard=stablePartial;lastAlternatives=Collections.emptyList();
+                    cancelRecognition();openYouTubeSearch(recovered.message);return true;
+                }
                 boolean valid(){return generation==recognitionGeneration&&recognizer!=null;}
                 @Override public void onReadyForSpeech(Bundle params){
                     if(!valid())return;
@@ -390,15 +413,19 @@ public final class MainActivity extends Activity {
                 @Override public void onRmsChanged(float rms){}
                 @Override public void onBufferReceived(byte[] bytes){}
                 @Override public void onEndOfSpeech(){if(valid()){
-                    cancelSilence();silenceTimer=()->{if(valid()){cancelRecognition();recognitionError(SpeechRecognizer.ERROR_CLIENT,heardSpeech);}};
-                    ui.postDelayed(silenceTimer,15000);
+                    ended=true;cancelSilence();silenceTimer=()->{if(valid()&&!recoverVideoSearch()){cancelRecognition();recognitionError(SpeechRecognizer.ERROR_CLIENT,heardSpeech);}};
+                    ui.postDelayed(silenceTimer,10000);
                     status(l("ఒక్క క్షణం…","एक पल…","One moment…"));
                 }}
-                @Override public void onError(int error){if(valid()){cancelRecognition();recognitionError(error,heardSpeech);}}
+                @Override public void onError(int error){if(valid()){
+                    if((error==SpeechRecognizer.ERROR_NO_MATCH||error==SpeechRecognizer.ERROR_SPEECH_TIMEOUT)&&recoverVideoSearch())return;
+                    cancelRecognition();recognitionError(error,heardSpeech);
+                }}
                 @Override public void onResults(Bundle results){
                     if(!valid())return;
                     ArrayList<String> values=results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     float[] confidence=results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
+                    if((values==null||values.isEmpty())&&recoverVideoSearch())return;
                     cancelRecognition();
                     if(values==null||values.isEmpty()){recognitionError(SpeechRecognizer.ERROR_NO_MATCH,heardSpeech);return;}
                     handleResults(values,confidence);
@@ -411,8 +438,13 @@ public final class MainActivity extends Activity {
                             heardSpeech=true;cancelSilence();
                             silenceTimer=()->{if(valid())quietHome();};ui.postDelayed(silenceTimer,SPEECH_LIMIT_MS);
                         }
-                        heard.setText(l("వింటున్నా: ","सुन रही हूँ: ","Hearing: ")+parts.get(0));
+                        String partial=parts.get(0);
+                        if(VoiceRouter.norm(partial).equals(VoiceRouter.norm(stablePartial)))repeatPartial++;else{stablePartial=partial;repeatPartial=1;}
+                        heard.setText(l("వింటున్నా: ","सुन रही हूँ: ","Hearing: ")+partial);
                     }
+                }
+                @Override public void onLanguageDetection(Bundle results){
+                    if(valid()&&Build.VERSION.SDK_INT>=34){String detected=results.getString(SpeechRecognizer.DETECTED_LANGUAGE);if(detected!=null)detectedSpeechLocale=detected;}
                 }
                 @Override public void onEvent(int type,Bundle params){}
             });
@@ -431,12 +463,12 @@ public final class MainActivity extends Activity {
         if(!foreground||settings||requestingMic||requestingCall)return;
         long elapsed=SystemClock.elapsedRealtime()-listeningStarted;
         boolean silence=error==SpeechRecognizer.ERROR_NO_MATCH||error==SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
-        lastRecognizerError=l("వాయిస్ లోపం ","स्पीच त्रुटि ","Speech error ")+error+" · "+lastRecognitionLocale;
-        boolean transientError=error==SpeechRecognizer.ERROR_RECOGNIZER_BUSY||error==SpeechRecognizer.ERROR_CLIENT||error==SpeechRecognizer.ERROR_SERVER||error==SpeechRecognizer.ERROR_SERVER_DISCONNECTED||error==12||error==13;
+        lastRecognizerError=l("వాయిస్ లోపం ","स्पीच त्रुटि ","Speech error ")+error+" · "+lastRecognitionLocale+(usingWisprService?" · Wispr Android":" · Android");
+        boolean transientError=(usingWisprService&&(error==SpeechRecognizer.ERROR_NETWORK||error==SpeechRecognizer.ERROR_NETWORK_TIMEOUT))||error==SpeechRecognizer.ERROR_RECOGNIZER_BUSY||error==SpeechRecognizer.ERROR_CLIENT||error==SpeechRecognizer.ERROR_SERVER||error==SpeechRecognizer.ERROR_SERVER_DISCONNECTED||error==12||error==13;
         // No spoken error messages: never compete with the elder's microphone.
         // Retry inside Sannidhi. Never launch a Google/system voice dialog
         // automatically, and never speak an error for an empty session.
-        if((silence||transientError)&&recognitionAttempts<2&&elapsed<INITIAL_LISTEN_MS){
+        if(!heardSpeech&&(silence||transientError)&&recognitionAttempts<2&&elapsed<INITIAL_LISTEN_MS){
             listening=true;status(l("వింటున్నాను…","सुन रही हूँ…","Listening…"));
             recognitionRestart=()->{recognitionRestart=null;listening=false;if(foreground&&!settings&&!speaking)startRecognition();};
             ui.postDelayed(recognitionRestart,650);return;
@@ -530,7 +562,7 @@ public final class MainActivity extends Activity {
         }
         if(speaking&&!page.equals("action")&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED&&data.flag("interrupt_voice",true)){
             boolean canInterrupt=bargeIn.start(()->ui.post(()->{if(gen==speechGeneration&&speaking&&foreground&&!settings)interruptSpeech();}));
-            orb.setContentDescription("Interrupt assistant");
+            orb.setContentDescription(l("మధ్యలో ఆపు","बीच में रोकें","Interrupt assistant"));
             cue.setText(canInterrupt?l("మాట్లాడితే ఆగుతాను","बोलेंगे तो रुक जाऊँगी","Speak to interrupt"):l("మైక్ నొక్కితే ఆగుతాను","माइक दबाएँ, मैं रुक जाऊँगी","Tap mic to interrupt"));
 
         }
@@ -610,6 +642,11 @@ public final class MainActivity extends Activity {
             if(command.kind==VoiceRouter.Kind.AMBIGUOUS){retry(l("ఏ ఒక్క పని చేయాలో చెప్పండి.","एक काम बताइए।","Tell me just one action."));return;}
             feedback(l("ఈ పని ఇంకా చేయలేను.","ये काम अभी नहीं कर पाती।","I cannot do that task yet."));return;
         }
+        if(command.kind!=VoiceRouter.Kind.UNKNOWN&&command.kind!=VoiceRouter.Kind.AMBIGUOUS&&command.kind!=VoiceRouter.Kind.STOP){
+            String lang=detectedSpeechLocale.isEmpty()?lastRecognitionLocale:detectedSpeechLocale;
+            String code=Locale.forLanguageTag(lang).getLanguage();
+            if(Arrays.asList("en","hi","te").contains(code))lastSuccessfulSpeechLocale=code+"-IN";
+        }
         switch(command.kind){
             case START: page="listen";speak(l("చెప్పండి.","जी, बोलिए।","Go ahead."),this::startRecognition,true);break;
             case STOP:quietHome();break;
@@ -678,8 +715,33 @@ public final class MainActivity extends Activity {
     private String favoriteVideo(String query){
         try{org.json.JSONObject saved=new org.json.JSONObject(data.get("favorite_videos","{}"));String id=saved.optString(VoiceRouter.norm(query));return id.matches("[A-Za-z0-9_-]{11}")?id:"";}catch(Exception e){return "";}
     }
+    private boolean openVideoUri(String url){
+        Uri uri=Uri.parse(url);
+        Intent view=new Intent(Intent.ACTION_VIEW,uri);
+        // Explicit YouTube first (when installed), then normal Android link
+        // routing so a browser can open the exact search if YouTube is absent.
+        try{startActivity(new Intent(view).setPackage(MediaCommands.YOUTUBE));return true;}catch(Exception ignored){}
+        try{startActivity(view);return true;}catch(Exception ignored){return false;}
+    }
+    private void openYouTubeSearch(String query){
+        final String name=videoLabel(query);
+        final String url=query.isEmpty()?"https://www.youtube.com/":"https://www.youtube.com/results?search_query="+Uri.encode(query);
+        announceAction(l("యూట్యూబ్‌లో చూస్తున్నా.","यूट्यूब पर ढूँढ रही हूँ।","Opening YouTube search."),()->{
+            home(false);
+            if(openVideoUri(url)){data.log("media","YouTube search",name);status(l("యూట్యూబ్‌లో వెతికాను.","यूट्यूब में खोजा।","YouTube search opened."));}
+            else feedback(l("యూట్యూబ్ తెరవలేకపోయా. ఇంటర్నెట్ చూసుకోండి.","यूट्यूब नहीं खुला। इंटरनेट देखिए।","Could not open YouTube. Check your connection."));
+        });
+    }
+    private boolean matchesPlayingTitle(android.media.session.MediaController c,String query){
+        try{
+            if(!mediaPlaying(c))return false;
+            android.media.MediaMetadata m=c.getMetadata();
+            String title=m==null?"":m.getString(android.media.MediaMetadata.METADATA_KEY_TITLE);
+            String needle=VoiceRouter.norm(query),haystack=VoiceRouter.norm(title);
+            return !needle.isEmpty()&&(" "+haystack+" ").contains(" "+needle+" ");
+        }catch(Exception ignored){return false;}
+    }
     private void playVideo(String query){
-        home(false);
         String id=favoriteVideo(query),name=videoLabel(query);
         if(id.isEmpty()&&!query.isEmpty()){
             Set<String> matches=new HashSet<>();
@@ -687,28 +749,33 @@ public final class MainActivity extends Activity {
             if(matches.size()==1)id=matches.iterator().next();
         }
         if(!id.isEmpty()){
-            Intent view=new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.youtube.com/watch?v="+id+"&autoplay=1"));
-            if(appFor(MediaCommands.YOUTUBE)!=null)view.setPackage(MediaCommands.YOUTUBE);
-            try{startActivity(view);data.log("media","saved video opened",name);return;}catch(Exception e){view.setPackage(null);try{startActivity(view);data.log("media","saved video opened",name);return;}catch(Exception ignored){}}
+            final String videoId=id;
+            announceAction(l("వీడియో తెరుస్తున్నా.","वीडियो खोल रही हूँ।","Opening the saved video."),()->{
+                home(false);if(openVideoUri("https://www.youtube.com/watch?v="+videoId+"&autoplay=1")){data.log("media","saved video opened",name);return;}
+                openYouTubeSearch(query);
+            });return;
         }
         android.media.session.MediaController controller=activeMedia(MediaCommands.YOUTUBE);
         if(controller!=null&&!query.isEmpty()){
-            android.media.session.PlaybackState state=controller.getPlaybackState();
-            if(state!=null&&(state.getActions()&android.media.session.PlaybackState.ACTION_PLAY_FROM_SEARCH)!=0){
-                try{controller.getTransportControls().playFromSearch(query,new Bundle());data.log("media","play search",name);status(l("వీడియో ప్లే చెయ్యమని చెప్పా.","वीडियो चलाने को कहा है।","Video playback requested."));return;}catch(Exception ignored){}
-            }
+            try{
+                android.media.session.PlaybackState state=controller.getPlaybackState();
+                if(state!=null&&(state.getActions()&android.media.session.PlaybackState.ACTION_PLAY_FROM_SEARCH)!=0){
+                    announceAction(l("వీడియో కోసం చూస్తున్నా.","वीडियो ढूँढ रही हूँ।","Requesting the video."),()->{
+                        home(false);
+                        try{controller.getTransportControls().playFromSearch(query,new Bundle());status(l("వీడియో కోసం చూస్తున్నా.","वीडियो ढूँढ रही हूँ।","Video requested."));
+                            final int generation=recognitionGeneration;
+                            ui.postDelayed(()->{if(!foreground||settings||generation!=recognitionGeneration||!page.equals("home"))return;
+                                if(matchesPlayingTitle(controller,query)){data.log("media","play search",name);status(l("వీడియో ప్లే అవుతోంది.","वीडियो चल रहा है।","Matching video is playing."));}
+                                else openYouTubeSearch(query);
+                            },1600);
+                        }catch(Exception e){openYouTubeSearch(query);}
+                    });return;
+                }
+            }catch(Exception ignored){}
         }
-        Intent playback=new Intent(android.provider.MediaStore.INTENT_ACTION_VIDEO_PLAY_FROM_SEARCH).setPackage(MediaCommands.YOUTUBE).putExtra(android.app.SearchManager.QUERY,query);
-        try{startActivity(playback);data.log("media","video play request",name);return;}catch(Exception ignored){}
-        // YouTube may not expose the official video search-and-play intent.
-        // Only open a verified saved video ID, or a clearly labelled search.
-        Intent view=new Intent(Intent.ACTION_VIEW,Uri.parse(query.isEmpty()?"https://www.youtube.com/":"https://www.youtube.com/results?search_query="+Uri.encode(query)));
-        if(appFor(MediaCommands.YOUTUBE)!=null)view.setPackage(MediaCommands.YOUTUBE);
-        announceAction(l("వీడియో నేరుగా పెట్టడం కుదరలేదు. యూట్యూబ్‌లో వెతుకుతున్నా.","वीडियो सीधे नहीं चला पाई। यूट्यूब में ढूँढ रही हूँ।","Direct playback is unavailable. Opening the YouTube search."),()->{
-            home(false);
-            try{startActivity(view);data.log("media","YouTube search",name);}
-            catch(Exception e){try{view.setPackage(null);startActivity(view);data.log("media","YouTube search",name);}catch(Exception ignored){feedback(l("యూట్యూబ్ తెరవలేకపోయా.","यूट्यूब नहीं खोल पाई।","YouTube could not be opened."));}}
-        });
+        // A successful activity intent is not proof of actual playback. A
+        // real HTTPS title search is the reliable fallback for unsaved titles.
+        openYouTubeSearch(query);
     }
     private Intent mediaSearch(String query,String pack){
         Intent intent=new Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH);
@@ -754,6 +821,11 @@ public final class MainActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void playMusic(String provider,String query){
+        // Brief spoken acknowledgement before invoking another app or
+        // resuming music; no confirmation question and no silent launch.
+        announceAction(l("పాట కోసం చూస్తున్నా.","गाना चलाने की कोशिश कर रही हूँ।","Requesting music."),()->playMusicNow(provider,query));
+    }
+    private void playMusicNow(String provider,String query){
         String selected=provider.isEmpty()?data.get("music_provider",""):provider;
         if(!selected.isEmpty()&&appFor(selected)==null&&!musicOptions().contains(selected)){
             feedback(l("ఆ మ్యూజిక్ యాప్ ఈ ఫోన్లో లేదు.","वह म्यूज़िक ऐप इस फ़ोन में नहीं है।","That music app is not installed."));return;
@@ -800,16 +872,17 @@ public final class MainActivity extends Activity {
     private void launchMusicRequest(String pack,String search){
         String name=pack.isEmpty()?l("పాట","गाना","Music"):(appFor(pack)==null?MediaCommands.label(pack):appLabel(appFor(pack)));
         String label=search.isEmpty()?name:search;
-        try{startActivity(mediaSearch(search,pack));data.log("media","play request",label);return;}catch(Exception ignored){}
+        try{startActivity(mediaSearch(search,pack));data.log("media","play request",label);status(l("పాట ప్లే చెయ్యమని చెప్పా.","गाना चलाने को कहा है।","Playback requested."));return;}catch(Exception ignored){}
         if(!pack.isEmpty()&&!search.isEmpty()){
             Intent searchIntent;
             if(pack.equals(MediaCommands.YOUTUBE_MUSIC))searchIntent=new Intent(Intent.ACTION_VIEW,Uri.parse("https://music.youtube.com/search?q="+Uri.encode(search))).setPackage(pack);
             else if(pack.equals("com.spotify.music"))searchIntent=new Intent(Intent.ACTION_VIEW,Uri.parse("https://open.spotify.com/search/"+Uri.encode(search))).setPackage(pack);
             else searchIntent=new Intent(Intent.ACTION_SEARCH).setPackage(pack).putExtra(android.app.SearchManager.QUERY,search);
             announceAction(l("నేరుగా పాట పెట్టలేకపోయా. వెతుకుతున్నా.","गाना सीधे नहीं चला पाई। ढूँढ रही हूँ।","Direct playback is unavailable. Opening search."),()->{
-                home(false);try{startActivity(searchIntent);data.log("media","search opened",label);}catch(Exception e){feedback(l("పాట దొరకలేదు.","गाना नहीं मिला।","Song search unavailable."));}
+                home(false);try{startActivity(searchIntent);data.log("media","search opened",label);}catch(Exception e){openYouTubeSearch(search);}
             });return;
         }
+        if(!search.isEmpty()){openYouTubeSearch(search);return;}
         // Don't silently open a bare app and imply that the song is playing.
         feedback(l("పాట మొదలు కాలేదు. సెట్టింగ్స్‌లో మ్యూజిక్ యాప్ ఎంచుకోండి, నోటిఫికేషన్ పర్మిషన్ ఇవ్వండి.","गाना शुरू नहीं हुआ। सेटिंग में म्यूज़िक ऐप चुनें और सूचना की अनुमति दें।","Music did not start. Choose a music app and allow notification access in Settings."));
     }
@@ -1150,17 +1223,17 @@ public final class MainActivity extends Activity {
     private void releasePlayer(){if(player!=null){try{player.release();}catch(Exception ignored){}player=null;}}
 
     private LinearLayout settingsLayout(String title){
-        ScrollView scroller=new ScrollView(this);scroller.setFillViewport(true);scroller.setBackgroundColor(CREAM);
+        inSettingsDetail=true;ScrollView scroller=new ScrollView(this);scroller.setFillViewport(true);scroller.setBackgroundColor(palette.settings);
         LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);list.setPadding(dp(20),dp(18),dp(20),dp(25));
         scroller.addView(list);setContentView(scroller);
-        getWindow().setStatusBarColor(GREEN);
+        systemChrome(palette.lightChrome?palette.settings:palette.home,palette.lightChrome);
         add(list,text(title,25,GREEN,true),-2);
         return list;
     }
     private EditText field(LinearLayout list,String label,String value,int type){
         TextView title=text(label,15,GREEN,true);title.setGravity(Gravity.START);add(list,title,-2);
-        EditText input=new EditText(this);input.setText(value);input.setTextSize(18);input.setTextColor(GREEN);input.setSingleLine(true);
-        input.setInputType(type);input.setPadding(dp(12),dp(12),dp(12),dp(12));input.setBackground(round(0xffE4EBDF,10));add(list,input,-2);
+        EditText input=new EditText(this);input.setText(value);input.setTextSize(18);input.setTextColor(palette.ink);input.setSingleLine(true);
+        input.setInputType(type);input.setPadding(dp(12),dp(12),dp(12),dp(12));input.setBackground(round(palette.field,10));add(list,input,-2);
         return input;
     }
     private void section(LinearLayout list,String label){
@@ -1227,12 +1300,12 @@ public final class MainActivity extends Activity {
             String category=e.optString("category");
             if(messages&&!category.equals("messages")&&!category.equals("safety"))continue;
             count++;
-            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(14),dp(8),dp(14),dp(8));card.setBackground(round(Color.WHITE,16));
+            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(14),dp(8),dp(14),dp(8));card.setBackground(round(palette.card,16));
             TextView title=text(historyEvent(e.optString("event"))+" · "+historyLabel(e.optString("label")),17,GREEN,true);title.setGravity(Gravity.START);add(card,title,-2);
             TextView date=text(new SimpleDateFormat("d MMM · h:mm a",Locale.forLanguageTag(data.locale())).format(new Date(e.optLong("time"))),13,GREEN,false);date.setGravity(Gravity.START);add(card,date,-2);add(list,card,-2);
         }
         if(count==0)add(list,text(l("ఇంకా పనులు లేవు.","अभी कुछ नहीं है।","Nothing here yet."),20,GREEN,false),-2);
-        Button back=button(l("సెట్టింగ్స్‌కి వెళ్ళండి","सेटिंग पर लौटें","Back to settings"),GREEN);back.setOnClickListener(v->showSettings());add(list,back,54);
+        Button back=button(l("సెట్టింగ్స్‌కి వెళ్ళండి","सेटिंग पर लौटें","Back to settings"),GREEN);back.setOnClickListener(v->returnToSettings());add(list,back,54);
     }
     private void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
     private Button actionButton(LinearLayout list,String title,Runnable action,int color){
@@ -1300,7 +1373,7 @@ public final class MainActivity extends Activity {
         EditText keyword=field(list,l("గ్రూప్ / క్లాస్ పేరు (ఐచ్ఛికం)","ग्रुप / क्लास का नाम (वैकल्पिक)","Group / class name (optional)"),old.keyword,android.text.InputType.TYPE_CLASS_TEXT);
         EditText link=field(list,l("క్లాస్ లింక్ (ఐచ్ఛికం)","क्लास का लिंक (वैकल्पिक)","Class link (optional)"),old.link,android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
         add(list,text(l("ఆ యాప్ నోటిఫికేషన్‌లో ఈ పేరు కనిపిస్తేనే సమాచారం వచ్చినట్టు చెబుతుంది. లింక్ ఇస్తే నేరుగా తెరుస్తుంది.","चुना हुआ नाम सूचना में मिले, तभी अपडेट बताएगी। लिंक देने पर सीधे खोलेगी।","If a group name is entered, only matching notifications count. A saved HTTPS link opens directly."),13,GREEN,false),-2);
-        Switch enabled=new Switch(this);enabled.setText(l("ప్రతి రోజు గుర్తు","हर दिन याद","Daily reminder"));enabled.setChecked(old.enabled);enabled.setTextColor(GREEN);add(list,enabled,-2);
+        Switch enabled=new Switch(this);enabled.setText(l("ప్రతి రోజు గుర్తు","हर दिन याद","Daily reminder"));enabled.setChecked(old.enabled);enabled.setTextColor(palette.ink);add(list,enabled,-2);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(existing?l("పని మార్చండి","काम बदलें","Edit routine"):l("కొత్త రోజువారీ పని","नया रोज़ का काम","New daily routine")).setView(scroller)
             .setNegativeButton(l("వద్దు","रद्द करें","Cancel"),null).setPositiveButton(l("సేవ్","सेव करें","Save"),null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -1314,12 +1387,12 @@ public final class MainActivity extends Activity {
         }));dialog.show();
     }
     private LinearLayout card(LinearLayout parent){
-        LinearLayout p=new LinearLayout(this);p.setOrientation(LinearLayout.VERTICAL);p.setPadding(dp(14),dp(9),dp(14),dp(10));p.setBackground(round(Color.WHITE,15));add(parent,p,-2);return p;
+        LinearLayout p=new LinearLayout(this);p.setOrientation(LinearLayout.VERTICAL);p.setPadding(dp(14),dp(9),dp(14),dp(10));p.setBackground(round(palette.card,15));add(parent,p,-2);return p;
     }
     private Spinner spinner(List<String> labels){
         Spinner sp=new Spinner(this);sp.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));return sp;
     }
-    private Switch toggle(LinearLayout list,String label,boolean checked){Switch sw=new Switch(this);sw.setText(label);sw.setTextColor(GREEN);sw.setTextSize(16);sw.setChecked(checked);add(list,sw,-2);return sw;}
+    private Switch toggle(LinearLayout list,String label,boolean checked){Switch sw=new Switch(this);sw.setText(label);sw.setTextColor(palette.ink);sw.setTextSize(16);sw.setChecked(checked);add(list,sw,-2);return sw;}
     private LinearLayout expandable(LinearLayout list,String label){
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
         Button toggle=actionButton(list,label+"  ▾",()->{},GREEN);toggle.setOnClickListener(v->{boolean show=content.getVisibility()!=View.VISIBLE;content.setVisibility(show?View.VISIBLE:View.GONE);toggle.setText(label+(show?"  ▴":"  ▾"));});
@@ -1394,32 +1467,67 @@ public final class MainActivity extends Activity {
         MemberInputs input=new MemberInputs(id,n,p);members.add(input);
         actionButton(c,l("తీసేయి","हटाएँ","Remove"),()->{members.remove(input);parent.removeView(c);},GREEN);
     }
+    // A calm single-level category menu; detail screens are kept alive while
+    // navigating so unsaved edits are not discarded between categories.
+    private LinearLayout makeSettingsPanel(LinearLayout parent,String icon,String title,String subtitle){
+        LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(74));row.setPadding(dp(10),dp(10),dp(12),dp(10));row.setBackground(round(palette.card,16));
+        TextView glyph=text(icon,24,GREEN,true);glyph.setTextColor(palette.accentInk);glyph.setBackground(round(palette.accent,13));row.addView(glyph,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        LinearLayout labels=new LinearLayout(this);labels.setOrientation(LinearLayout.VERTICAL);labels.setPadding(dp(9),0,dp(5),0);
+        TextView headline=text(title,19,GREEN,true);headline.setGravity(Gravity.START);headline.setPadding(0,0,0,0);labels.addView(headline,new LinearLayout.LayoutParams(-1,-2));
+        TextView sub=text(subtitle,14,GREEN,false);sub.setGravity(Gravity.START);sub.setPadding(0,dp(3),0,0);labels.addView(sub,new LinearLayout.LayoutParams(-1,-2));
+        row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));TextView chevron=text("›",27,GREEN,true);row.addView(chevron,new LinearLayout.LayoutParams(dp(22),-2));
+        row.setFocusable(true);row.setClickable(true);row.setContentDescription(title+". "+subtitle);add(settingsDashboard,row,-2);
+        LinearLayout detail=new LinearLayout(this);detail.setOrientation(LinearLayout.VERTICAL);
+        actionButton(detail,l("‹ సెట్టింగ్స్","‹ सेटिंग्स","‹ Settings"),()->showSettingsPanel(null),GREEN);
+        add(detail,text(title,25,GREEN,true),-2);add(parent,detail,-2);detail.setVisibility(View.GONE);settingsPanels.add(detail);
+        row.setOnClickListener(v->showSettingsPanel(detail));return detail;
+    }
+    private void showSettingsPanel(LinearLayout chosen){
+        if(settingsDashboard==null)return;
+        View focus=getCurrentFocus();if(focus!=null){((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);focus.clearFocus();}
+        settingsActivePanel=chosen;settingsDashboard.setVisibility(chosen==null?View.VISIBLE:View.GONE);if(chosen==null)settingsDashboard.requestFocus();
+        for(LinearLayout panel:settingsPanels)panel.setVisibility(panel==chosen?View.VISIBLE:View.GONE);
+        if(settingsScroll!=null)settingsScroll.post(()->settingsScroll.scrollTo(0,0));
+    }
+    private void returnToSettings(){
+        if(settingsShellView!=null){settings=true;setContentView(settingsShellView);inSettingsDetail=false;systemChrome(palette.lightChrome?palette.settings:palette.home,palette.lightChrome);}
+        else showSettings();
+    }
     private void showSettings(){
         if(recorder!=null)finishRecording(true);
         cancelRecordStart();cancelRecognition();stopSpeech();releasePlayer();settings=true;
-        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setBackgroundColor(CREAM);
+        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setBackgroundColor(palette.settings);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);list.setPadding(dp(18),dp(12),dp(18),dp(15));scroll.addView(list);
         shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout footer=new LinearLayout(this);footer.setOrientation(LinearLayout.VERTICAL);footer.setPadding(dp(18),dp(6),dp(18),dp(8));footer.setBackgroundColor(0xffE4EBDF);shell.addView(footer,new LinearLayout.LayoutParams(-1,-2));setContentView(shell);
-        getWindow().setStatusBarColor(GREEN);
-        add(list,text(l("సెట్టింగ్స్","सेटिंग्स","Settings"),27,GREEN,true),-2);
-        LinearLayout basic=card(list);EditText elder=field(basic,l("హోమ్‌లో పేరు","होम पर नाम","Home name"),data.elder(),android.text.InputType.TYPE_CLASS_TEXT);
+        LinearLayout footer=new LinearLayout(this);footer.setOrientation(LinearLayout.VERTICAL);footer.setPadding(dp(18),dp(6),dp(18),dp(8));footer.setBackgroundColor(palette.footer);shell.addView(footer,new LinearLayout.LayoutParams(-1,-2));setContentView(shell);
+        systemChrome(palette.lightChrome?palette.settings:palette.home,palette.lightChrome);
+        settingsShellView=shell;settingsScroll=scroll;settingsPanels.clear();settingsActivePanel=null;inSettingsDetail=false;
+        settingsDashboard=new LinearLayout(this);settingsDashboard.setOrientation(LinearLayout.VERTICAL);settingsDashboard.setFocusableInTouchMode(true);add(list,settingsDashboard,-2);
+        add(settingsDashboard,text(l("సెట్టింగ్స్","सेटिंग्स","Settings"),29,GREEN,true),-2);
+        TextView intro=text(l("ఏది మార్చాలో ఎంచుకోండి.","जो बदलना है, चुनिए।","Choose what you want to change."),16,GREEN,false);add(settingsDashboard,intro,-2);
+        LinearLayout profile=makeSettingsPanel(list,"◉",l("నా వివరాలు, రూపం","मेरी जानकारी, रूप","Personal & appearance"),l("పేరు, భాష, రంగులు","नाम, भाषा, रंग","Name, language, theme"));
+        LinearLayout basic=card(profile);EditText elder=field(basic,l("హోమ్‌లో పేరు","होम पर नाम","Home name"),data.elder(),android.text.InputType.TYPE_CLASS_TEXT);
         section(basic,l("భాష","भाषा","Language"));
         Spinner language=spinner(Arrays.asList("తెలుగు","हिन्दी","English"));language.setSelection(data.language().equals("te")?0:data.language().equals("hi")?1:2);add(basic,language,52);
         add(basic,text(l("భాష మార్చాక కింద సేవ్ నొక్కండి.","भाषा बदलकर नीचे सेव करें।","Select a language, then tap Save."),13,GREEN,false),-2);
-        section(list,l("కుటుంబ సభ్యులు","परिवार के सदस्य","Family members"));
-        LinearLayout cards=new LinearLayout(this);cards.setOrientation(LinearLayout.VERTICAL);add(list,cards,-2);
+        section(basic,l("థీమ్","थीम","Theme"));
+        Spinner theme=spinner(Arrays.asList(l("డిఫాల్ట్ · ఆకుపచ్చ","डिफ़ॉल्ट · हरा","Default · original green"),l("లైట్","लाइट","Light"),l("డార్క్","डार्क","Dark")));
+        theme.setSelection(Math.max(0,Arrays.asList(ThemePalette.OPTIONS).indexOf(data.theme())));add(basic,theme,52);
+        add(basic,text(l("మార్పులు కింద సేవ్ చేయండి.","बदलाव नीचे सेव करें।","Save below to apply changes."),13,GREEN,false),-2);
+        LinearLayout family=makeSettingsPanel(list,"♟",l("కుటుంబ సభ్యులు","परिवार के सदस्य","Family members"),l("ముద్దుపేర్లు, ఫోన్ నంబర్లు","घर के नाम, फ़ोन नंबर","Nicknames and phone numbers"));
+        LinearLayout cards=new LinearLayout(this);cards.setOrientation(LinearLayout.VERTICAL);add(family,cards,-2);
         ArrayList<MemberInputs> members=new ArrayList<>();
         for(String id:data.contactIds())addMemberCard(cards,id,members);
         if(members.isEmpty())addMemberCard(cards,"family_"+UUID.randomUUID(),members);
-        actionButton(list,l("+ కొత్త సభ్యుడు","+ नया सदस्य","+ Add member"),()->{addMemberCard(cards,"family_"+UUID.randomUUID(),members);members.get(members.size()-1).nickname.requestFocus();},GOLD);
-        LinearLayout routines=expandable(list,l("రోజువారీ పనులు, క్లాసులు","रोज़ के काम, क्लास","Daily routines & classes"));
+        actionButton(family,l("+ కొత్త సభ్యుడు","+ नया सदस्य","+ Add member"),()->{addMemberCard(cards,"family_"+UUID.randomUUID(),members);members.get(members.size()-1).nickname.requestFocus();},GOLD);
+        LinearLayout routines=makeSettingsPanel(list,"◷",l("రోజువారీ పనులు, క్లాసులు","रोज़ के काम, क्लास","Daily routines & classes"),l("రోజూ గుర్తు చేయండి","हर दिन याद दिलाएँ","Daily reminders and class links"));
         add(routines,text(l("ఒక్కసారి సమయం, యాప్ లేదా క్లాస్ లింక్ సేవ్ చేయండి. ప్రతి రోజు గుర్తు చేస్తుంది.","एक बार समय और ऐप या लिंक सेव करें। हर दिन याद दिलाएगी।","Set the time, app or class link once. Get a reminder every day."),15,GREEN,false),-2);
         LinearLayout routineRows=new LinearLayout(this);routineRows.setOrientation(LinearLayout.VERTICAL);add(routines,routineRows,-2);drawRoutines(routineRows,true);
         actionButton(routines,l("యాప్ సమాచారం & పాటల అనుమతి","ऐप की सूचना और गाने की अनुमति","Allow app updates & media control"),this::requestNotificationAccess,GOLD);
         actionButton(routines,l("గుర్తు నోటిఫికేషన్ అనుమతి","याद दिलाने की अनुमति","Allow reminder notifications"),this::reminderPermissions,GREEN);
         actionButton(routines,l("సమయానికి అలారం అనుమతి","ठीक समय पर अलार्म की अनुमति","Allow precise reminder times"),this::exactTimePermission,GREEN);
-        LinearLayout music=expandable(list,l("పాటలు, వీడియోలు","गाने, वीडियो","Music & videos"));
+        LinearLayout music=makeSettingsPanel(list,"♫",l("పాటలు, వీడియోలు","गाने, वीडियो","Music & videos"),l("పాటల యాప్, ఇష్టమైన వీడియోలు","गाने का ऐप, पसंदीदा वीडियो","Music app and favourite videos"));
         List<String> musicIds=new ArrayList<>();musicIds.add("");musicIds.addAll(musicOptions());
         List<String> musicLabels=new ArrayList<>();musicLabels.add(l("ఆటోమేటిక్","अपने आप","Automatic"));
         for(int i=1;i<musicIds.size();i++)musicLabels.add(packageLabel(musicIds.get(i)));
@@ -1427,16 +1535,21 @@ public final class MainActivity extends Activity {
         actionButton(music,l("పాట ప్లే చేయడానికి అనుమతి","गाना चलाने की अनुमति","Allow media controls"),this::requestNotificationAccess,GOLD);
         add(music,text(l("కావాల్సిన వీడియో లింక్ ఒక్కసారి సేవ్ చేస్తే, ఆ పేరు చెప్పగానే నేరుగా తెరుస్తుంది.","वीडियो का लिंक एक बार सेव करें। नाम बोलने पर सीधे खुलेगा।","Save a video link once to open the exact video by its spoken title."),14,GREEN,false),-2);
         LinearLayout videos=new LinearLayout(this);videos.setOrientation(LinearLayout.VERTICAL);add(music,videos,-2);drawFavorites(videos);
-        LinearLayout safety=expandable(list,l("మందులు, భద్రత","दवा, सुरक्षा","Medicine & safety"));
+        LinearLayout safety=makeSettingsPanel(list,"✚",l("మందులు, భద్రత","दवा, सुरक्षा","Medicine & safety"),l("మందుల గుర్తు, మోసపు మెసేజెస్","दवा की याद, संदिग्ध मैसेज","Medicine reminders and scam alerts"));
         EditText reminder=field(safety,l("మందుల గుర్తు (24 గంటల సమయం)","दवा की याद (24 घंटे का समय)","Medicine reminder (24-hour time)"),data.get("reminder_time","21:00"),android.text.InputType.TYPE_CLASS_DATETIME|android.text.InputType.TYPE_DATETIME_VARIATION_TIME);
         Switch guardian=toggle(safety,l("మోసపు మెసేజెస్ హెచ్చరిక","संदिग्ध मैसेज की चेतावनी","Warn about suspected scams"),data.flag("guardian_enabled",false));
         actionButton(safety,l("నోటిఫికేషన్లు చూడటానికి అనుమతి","सूचना देखने की अनुमति","Allow notification access"),this::requestNotificationAccess,GOLD);
         actionButton(safety,l("హెచ్చరికల అనుమతి","चेतावनी की अनुमति","Allow alerts"),this::reminderPermissions,GREEN);
-        LinearLayout logs=expandable(list,l("పనుల వివరాలు, మెసేజెస్","काम और मैसेज","Activity & messages"));
+        LinearLayout logs=makeSettingsPanel(list,"≡",l("పనుల వివరాలు, మెసేజెస్","काम और मैसेज","Activity & messages"),l("హిస్టరీ, రికార్డింగ్స్","हिस्ट्री, रिकॉर्डिंग","History, warnings and recordings"));
         actionButton(logs,l("పనుల వివరాలు","काम का हिसाब","Activity history"),()->showHistory(false),GREEN);
         actionButton(logs,l("మెసేజెస్ & హెచ్చరికలు","मैसेज और चेतावनी","Messages & warnings"),()->showHistory(true),GREEN);
         actionButton(logs,l("రికార్డింగ్స్","रिकॉर्डिंग","Recordings"),this::showRecordings,GREEN);
-        LinearLayout advanced=expandable(list,l("మరిన్ని సెట్టింగ్స్","और सेटिंग्स","More settings"));
+        LinearLayout advanced=makeSettingsPanel(list,"●",l("వాయిస్, ఫోన్ అనుమతులు","आवाज़, फ़ोन की अनुमति","Voice & phone access"),l("మాట వినడం, అనుమతులు","सुनने की भाषा, अनुमतियाँ","Speech settings, access and tests"));
+        boolean wisprAvailable=VoiceService.compatibleWispr(this)!=null;
+        add(advanced,text(l("వాయిస్ సేవ","स्पीच सेवा","Voice service"),16,GREEN,true),-2);
+        Spinner voiceProvider=spinner(Arrays.asList(l("ఆటోమేటిక్ · అందుబాటులో ఉన్న సేవ","अपने आप · उपलब्ध सेवा","Automatic · compatible service"),l("ఫోన్ వాయిస్ సేవ","फ़ोन की स्पीच सेवा","Android speech recognition")));
+        voiceProvider.setSelection(data.get("voice_provider","auto").equals("android")?1:0);add(advanced,voiceProvider,52);
+        add(advanced,text(wisprAvailable?l("ఫోన్‌లో Wispr Flow గుర్తింపు సేవ కనిపించింది.","फ़ोन पर Wispr Flow की पहचान सेवा मिली।","A compatible Wispr Flow Android recognition service was detected."):l("Wispr Flow నేరుగా వాయిస్ సేవ ఇవ్వడం లేదు. ఫోన్ సేవ వాడుతున్నాం.","Wispr Flow की सीधी स्पीच सेवा उपलब्ध नहीं है। फ़ोन सेवा इस्तेमाल होगी।","No callable Wispr Flow Android recognition service detected. Android speech will be used."),14,GREEN,false),-2);
         String[] listenValues={"auto","en-IN","te-IN","hi-IN","regional"};
         Spinner listeningLanguage=spinner(Arrays.asList(l("ఆటో: భాష + ఇంగ్లీష్","अपने आप: भाषा + अंग्रेज़ी","Auto: regional + English"),"English (India)","తెలుగు","हिन्दी",l("ఎంచుకున్న భాష","चुनी भाषा","Selected language")));
         listeningLanguage.setSelection(Math.max(0,Arrays.asList(listenValues).indexOf(data.listeningLanguage())));
@@ -1448,13 +1561,14 @@ public final class MainActivity extends Activity {
             if(ttsReady&&tts!=null&&tts.isLanguageAvailable(Locale.forLanguageTag(locale))>=TextToSpeech.LANG_AVAILABLE)tts.speak(locale.equals("te-IN")?"నమస్కారం! చెప్పండి, ఏం చెయ్యాలి?":locale.equals("hi-IN")?"नमस्ते जी! बताइए, क्या करूँ?":"Hello! Tell me what you need.",TextToSpeech.QUEUE_FLUSH,null,"preview");
             else toast(l("ఈ భాష వాయిస్‌ని ఫోన్ సెట్టింగ్స్‌లో పెట్టండి.","इस भाषा की आवाज़ फ़ोन सेटिंग में जोड़ें।","Install this voice in Android settings."));
         },GOLD);
+        actionButton(advanced,l("మాట గుర్తించే ఫోన్ సేవ","फ़ोन की स्पीच पहचान सेवा","Android speech input settings"),()->{try{startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));}catch(Exception e){toast(l("ఫోన్ సెట్టింగ్స్‌లో స్పీచ్ సేవ చూడండి.","फ़ोन सेटिंग में स्पीच सेवा देखें।","Find speech recognition in Android settings."));}},GREEN);
         actionButton(advanced,l("ఫోన్ వాయిస్ సెట్టింగ్స్","फ़ोन की आवाज़ सेटिंग","Android voice settings"),()->{try{startActivity(new Intent("com.android.settings.TTS_SETTINGS"));}catch(Exception e){toast(l("ఫోన్ సెట్టింగ్స్‌లో వాయిస్ చూడండి.","फ़ोन सेटिंग में आवाज़ देखें।","Open Android text-to-speech settings."));}},GREEN);
-        add(advanced,text(l("ఫోన్‌లోని వాయిస్ సేవ వాడుతుంది. Wispr API ఇంకా కనెక్ట్ కాలేదు.","फ़ोन की स्पीच सेवा इस्तेमाल होती है। Wispr API जुड़ी नहीं है।","Uses the phone's speech service; Wispr API is not connected."),13,GREEN,false),-2);
+        add(advanced,text(l("ప్రస్తుతం ఫోన్ వాయిస్ సేవ వాడుతున్నాం. Wispr Flow నేరుగా కలపడానికి అధికారిక API వివరాలు కావాలి.","अभी फ़ोन की स्पीच सेवा इस्तेमाल होती है। Wispr Flow सीधे जोड़ने के लिए आधिकारिक API जानकारी चाहिए।","Direct Wispr Flow audio API needs its official API/SDK details. Automatic mode only uses a compatible Android recognition service if advertised."),13,GREEN,false),-2);
         actionButton(advanced,l("కాంటాక్ట్స్, కాల్స్ అనుమతి","कॉन्टैक्ट और कॉल की अनुमति","Allow contacts & calls"),()->{
             if(!hasContactsPermission()||checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){requestingContacts=true;pendingContactWords=Collections.emptyList();requestPermissions(new String[]{Manifest.permission.READ_CONTACTS,Manifest.permission.CALL_PHONE},CONTACTS_PERMISSION);}
             else toast(l("పర్మిషన్ ఉంది.","अनुमति है।","Permission granted."));
         },GOLD);
-        actionButton(advanced,l("ఫోన్ కాంటాక్ట్‌ని ఎంచుకోండి","फ़ोन से संपर्क चुनें","Choose phone contact"),()->{
+        actionButton(family,l("ఫోన్ కాంటాక్ట్‌ని ఎంచుకోండి","फ़ोन से संपर्क चुनें","Choose phone contact"),()->{
             if(!hasContactsPermission()){requestingContacts=true;pendingContactWords=Collections.emptyList();requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},CONTACTS_PERMISSION);return;}
             refreshContacts(()->{if(!settings)return;List<PhoneDirectory.Person> people=phoneDirectory.people();if(people.isEmpty()){toast(l("కాంటాక్ట్స్ లేవు.","कोई संपर्क नहीं मिला।","No contacts found."));return;}
                 String[] labels=people.stream().map(p->p.name+" · "+p.label+" · "+p.number).toArray(String[]::new);
@@ -1465,27 +1579,28 @@ public final class MainActivity extends Activity {
         actionButton(advanced,l("మోసపు మెసేజ్ పరీక్ష","संदिग्ध मैसेज जाँच","Test a safety warning"),()->{buildLauncher();home(true);data.set("pending_alert",Long.toString(System.currentTimeMillis()));data.log("safety","sample warning","Demo only");checkAlerts();},GREEN);
         actionButton(advanced,l("హోమ్ యాప్ ఎంచుకోండి","होम ऐप चुनें","Choose Android home app"),()->{try{startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));}catch(Exception ignored){}},GREEN);
         add(advanced,text(l("చివరగా విన్న మాట: ","आख़िरी सुनी बात: ","Last heard: ")+(lastHeard.isEmpty()?"—":lastHeard)+"\n"+l("విన్న భాష: ","सुनी भाषा: ","Listening language: ")+lastRecognitionLocale+"\n"+l("వాయిస్ వివరాలు: ","स्पीच जानकारी: ","Speech details: ")+lastRecognizerError+"\n"+l("చివరి మందు: ","आख़िरी दवा: ","Last dose: ")+data.get("last_dose","—")+"\n"+l("తర్వాతి గుర్తు: ","अगली याद: ","Next reminder: ")+data.get("next_reminder","—"),14,GREEN,false),-2);
-        actionButton(list,l("సేవ్ చేయకుండా వెళ్ళండి","बिना सेव किए लौटें","Return without saving"),()->{applyVoice();buildLauncher();home(false);},GREEN);
+        actionButton(settingsDashboard,l("సేవ్ చేయకుండా వెళ్ళండి","बिना सेव किए लौटें","Return without saving"),()->{applyVoice();buildLauncher();home(false);},GREEN);
         Button save=button(l("సేవ్ చేయండి","सेव करें","Save changes"),GREEN);
         save.setOnClickListener(v->{
             String name=elder.getText().toString().trim(),proposed=reminder.getText().toString().trim();
-            if(name.isEmpty()){elder.setError(l("పేరు ఇవ్వండి","नाम लिखें","Enter a name"));elder.requestFocus();return;}
-            if(!proposed.matches("([01][0-9]|2[0-3]):[0-5][0-9]")){safety.setVisibility(View.VISIBLE);reminder.setError(l("21:00 లాగా ఇవ్వండి","21:00 की तरह लिखें","Use HH:mm, e.g. 21:00"));reminder.requestFocus();return;}
+            if(name.isEmpty()){showSettingsPanel(profile);elder.setError(l("పేరు ఇవ్వండి","नाम लिखें","Enter a name"));elder.requestFocus();return;}
+            if(!proposed.matches("([01][0-9]|2[0-3]):[0-5][0-9]")){showSettingsPanel(safety);reminder.setError(l("21:00 లాగా ఇవ్వండి","21:00 की तरह लिखें","Use HH:mm, e.g. 21:00"));reminder.requestFocus();return;}
             Map<String,String> values=new LinkedHashMap<>();Map<String,Boolean> flags=new LinkedHashMap<>();
+            String selectedTheme=ThemePalette.OPTIONS[theme.getSelectedItemPosition()];boolean themeChanged=!selectedTheme.equals(data.theme());values.put("theme",selectedTheme);
             values.put("elder",name);values.put("language",language.getSelectedItemPosition()==0?"te":language.getSelectedItemPosition()==1?"hi":"en");
-            values.put("listen_language",listenValues[listeningLanguage.getSelectedItemPosition()]);values.put("music_provider",musicIds.get(musicProvider.getSelectedItemPosition()));values.put("reminder_time",proposed);
+            values.put("voice_provider",voiceProvider.getSelectedItemPosition()==1?"android":"auto");values.put("listen_language",listenValues[listeningLanguage.getSelectedItemPosition()]);values.put("music_provider",musicIds.get(musicProvider.getSelectedItemPosition()));values.put("reminder_time",proposed);
             ArrayList<String> savedIds=new ArrayList<>();
             for(MemberInputs m:members){String nickname=m.nickname.getText().toString().trim(),phone=m.phone.getText().toString().trim();
                 if(nickname.isEmpty()&&phone.isEmpty())continue;
-                if(nickname.isEmpty()){m.nickname.setError(l("పేరు ఇవ్వండి","नाम दें","Enter nickname"));m.nickname.requestFocus();return;}
-                if(!phone.isEmpty()&&!phone.replaceAll("[^+0-9]","").matches("\\+?[0-9]{7,15}")){m.phone.setError(l("సరైన నంబర్ ఇవ్వండి","सही नंबर दें","Enter a valid number"));m.phone.requestFocus();return;}
+                if(nickname.isEmpty()){showSettingsPanel(family);m.nickname.setError(l("పేరు ఇవ్వండి","नाम दें","Enter nickname"));m.nickname.requestFocus();return;}
+                if(!phone.isEmpty()&&!phone.replaceAll("[^+0-9]","").matches("\\+?[0-9]{7,15}")){showSettingsPanel(family);m.phone.setError(l("సరైన నంబర్ ఇవ్వండి","सही नंबर दें","Enter a valid number"));m.phone.requestFocus();return;}
                 values.put("name_"+m.id,nickname);values.put("phone_"+m.id,phone);values.put("alias_"+m.id,data.get("alias_"+m.id,""));savedIds.add(m.id);
             }
             flags.put("flow_input",false);flags.put("interrupt_voice",interruptVoice.isChecked());flags.put("offline",offline.isChecked());flags.put("system_voice",false);flags.put("guardian_enabled",guardian.isChecked());
             if(!data.saveSettings(values,flags,savedIds)){toast(l("సేవ్ కాలేదు.","सेव नहीं हुआ।","Could not save."));return;}
             ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(elder.getWindowToken(),0);
-            NativeNotifications.setup(this);toast(l("సేవ్ అయింది.","सेव हो गया।","Saved."));applyVoice();buildLauncher();home(true);
-        });add(footer,save,54);
+            lastSuccessfulSpeechLocale="";NativeNotifications.setup(this);toast(l("సేవ్ అయింది.","सेव हो गया।","Saved."));if(themeChanged){recreate();return;}applyVoice();buildLauncher();home(true);
+        });add(footer,save,54);showSettingsPanel(null);
     }
     private String appNames(){
         StringBuilder s=new StringBuilder();
@@ -1591,7 +1706,7 @@ public final class MainActivity extends Activity {
         if(tts!=null)tts.shutdown();ui.removeCallbacksAndMessages(null);super.onDestroy();
     }
     @Override public void onBackPressed(){
-        if(settings){releasePlayer();buildLauncher();home(false);}
+        if(settings){releasePlayer();if(inSettingsDetail&&settingsShellView!=null){returnToSettings();return;}if(settingsActivePanel!=null&&!inSettingsDetail){showSettingsPanel(null);return;}buildLauncher();home(false);}
         else if(recorder!=null){finishRecording(true);}
         else if(!page.equals("home")){cancelRecordStart();home(false);}
         else super.onBackPressed();

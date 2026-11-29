@@ -247,6 +247,10 @@ public final class VoiceRouter {
             if(i>0){
                 Command alternative=parse(texts.get(i),apps,contacts);Kind candidate=alternative.kind;
                 if((first.kind==Kind.MEDIA_VIDEO||first.kind==Kind.MEDIA_MUSIC)&&candidate==first.kind&&first.target.equals(alternative.target)&&!first.message.isEmpty())continue;
+                // A clearly spoken recipe/tutorial wins over another
+                // hypothesis that merely lost the topic word. Explicit
+                // provider conflicts, cancel, calls and other actions stay ambiguous.
+                if(first.kind==Kind.MEDIA_VIDEO&&candidate==Kind.MEDIA_MUSIC&&alternative.target.isEmpty()&&!first.message.isEmpty()&&MediaCommands.videoTopic(norm(texts.get(0)))&&!MediaCommands.explicitMusic(norm(texts.get(i))))continue;
                 if((first.kind==Kind.SET_ALARM&&candidate==Kind.ALARM_TIME_NEEDED)||(first.kind==Kind.SET_TIMER&&candidate==Kind.TIMER_DURATION_NEEDED))continue;
             }
             if(i==0||v<0||top<0||v>=Math.max(0.35f,top-0.25f))credible.add(texts.get(i));

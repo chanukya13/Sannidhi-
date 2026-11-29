@@ -1,0 +1,25 @@
+package org.sannidhi.nativeapp;
+
+import java.util.*;
+
+/** An ended, repeated partial may open only a low-risk video search after
+ * an engine error. Never make calls, capture audio/photos, send messages,
+ * alter settings, schedule reminders, or start playback from partial data. */
+final class SpeechRecovery {
+    static VoiceRouter.Command videoSearch(String transcript,int repetitions,boolean ended,List<VoiceRouter.Item> apps){
+        if(!ended||repetitions<2||transcript==null)return null;
+        VoiceRouter.Command c=VoiceRouter.parse(transcript,apps,Collections.emptyList());
+        if(c.kind!=VoiceRouter.Kind.MEDIA_VIDEO||!MediaCommands.YOUTUBE.equals(c.target)||c.message.length()<4)return null;
+        if(VoiceRouter.has(VoiceRouter.norm(transcript),"cancel","stop","no","not","don't","do not","never","వద్దు","ఆపు","मत","नहीं","रुको"))return null;
+        return c;
+    }
+    static String alternateLocale(String selected,String regional,int attempts,boolean bilingual,String lastSuccessful){
+        if(Arrays.asList("en-IN","te-IN","hi-IN").contains(selected))return selected;
+        if(selected.equals("regional"))return regional;
+        if(regional.equals("en-IN"))return "en-IN";
+        if(bilingual)return regional;
+        String preferred=(lastSuccessful.equals("en-IN")||lastSuccessful.equals(regional))?lastSuccessful:regional;
+        if(attempts<=1)return preferred;
+        return preferred.equals(regional)?"en-IN":regional;
+    }
+}

@@ -7,4 +7,12 @@
         <item name="android:windowBackground">#14392E</item>
         <item name="android:colorAccent">#C59643</item>
     </style>
+    <style name="AppThemeDark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#101917</item>
+        <item name="android:navigationBarColor">#101917</item>
+        <item name="android:windowBackground">#101917</item>
+        <item name="android:colorAccent">#FFD990</item>
+    </style>
 </resources>

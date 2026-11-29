@@ -37,10 +37,15 @@ public final class VoiceCameraActivity extends Activity {
     private final Object lock=new Object();
     private String l(String te,String hi,String en){return language.equals("te")?te:language.equals("hi")?hi:en;}
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);language=getIntent().getStringExtra("language");if(language==null)language="te";
+        ThemePalette palette=ThemePalette.of(new LocalData(this).theme());
+        if(palette.id.equals("dark"))setTheme(R.style.AppThemeDark);
+        super.onCreate(state);
+        getWindow().setStatusBarColor(palette.home);getWindow().setNavigationBarColor(palette.home);
+        if(palette.lightChrome)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        language=getIntent().getStringExtra("language");if(language==null)language="te";
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xff14392e);
-        status=new TextView(this);status.setTextColor(0xffffd990);status.setTextSize(24);status.setGravity(Gravity.CENTER);status.setPadding(12,20,12,20);
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(palette.home);
+        status=new TextView(this);status.setTextColor(palette.homeAccent);status.setTextSize(24);status.setGravity(Gravity.CENTER);status.setPadding(12,20,12,20);
         status.setText(l("ఫోటోకి సిద్ధం అవ్వండి","फ़ोटो के लिए तैयार हो जाइए","Get ready for the photo"));
         root.addView(status,new LinearLayout.LayoutParams(-1,-2));
         preview=new TextureView(this);root.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
