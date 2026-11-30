@@ -10,7 +10,7 @@ public final class VoiceRouter {
         STOP_RECORD, MEDICINE, FAMILY_ALERT, PLAY_RECORDINGS, SCAN_MESSAGES, SET_ALARM, ALARM_TIME_NEEDED,
         SET_TIMER, TIMER_DURATION_NEEDED, SHOW_ALARMS, SHOW_TIMERS, TELL_TIME, TELL_DATE, BATTERY,
         FLASHLIGHT, VOLUME, WIFI_SETTINGS, BLUETOOTH_SETTINGS, INTERNET_SETTINGS, CAMERA,
-        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS, ADD_ROUTINE, SHOW_ROUTINES, OPEN_ROUTINE, SHOW_HELP, SHOW_APPS, SHOW_CONTACTS, SHOW_WARNINGS, DISPLAY_SETTINGS, SET_THEME, WEB_SEARCH, MAP_SEARCH }
+        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS, ADD_ROUTINE, SHOW_ROUTINES, OPEN_ROUTINE, SHOW_HELP, SHOW_APPS, SHOW_CONTACTS, SHOW_WARNINGS, DISPLAY_SETTINGS, SET_THEME, WEB_SEARCH, MAP_SEARCH, ANSWER }
     public static final class Item {
         public final String id, label;
         public final List<String> aliases;
@@ -178,6 +178,7 @@ public final class VoiceRouter {
             ||s.endsWith(" కాదు")||s.endsWith(" नहीं")||s.endsWith(" nahi"))return new Command(Kind.STOP);
         if(requested!=null&&(requested.kind==Kind.SHOW_WARNINGS||requested.kind==Kind.WEB_SEARCH||requested.kind==Kind.MAP_SEARCH))return requested;
         if(query!=null)return query;
+        if(requested==null&&ConversationRules.question(text))return new Command(Kind.ANSWER,"",false,text.trim());
         if(NaturalCommands.messageRequest(s)){
             List<Item> people=contactMatches(s,contacts);
             if(people.size()!=1)return new Command(people.size()>1?Kind.AMBIGUOUS:Kind.UNKNOWN);
@@ -190,6 +191,7 @@ public final class VoiceRouter {
         Command natural=requested;
         if(natural!=null&&(natural.kind==Kind.WEB_SEARCH||natural.kind==Kind.MAP_SEARCH))return natural;
         Command media=MediaCommands.parse(s,apps);if(media!=null)return media;
+        if(VideoCatalog.exact(s)!=null)return new Command(Kind.MEDIA_VIDEO,MediaCommands.YOUTUBE,false,s);
         if(has(s,"take a photo","take photo","click a photo","click photo","capture photo","capture a photo","take a picture","click a picture","take picture","click picture","take a pic","take pic","click a pic","capture a picture","take my photo","click my photo","take a selfie","selfie","ఫోటో తీయి","ఫోటో తీయండి","ఫోటో తీయ్","ఫోటో క్లిక్","ఫోటో తీసి","ఫోటో తీసుకో","ఫోటో తీసుకోండి","ఫొటో తీయి","photo teeyi","photo tiyyi","photo teeyandi","photo theeyi","photo teesey","photo thisko","సెల్ఫీ","फोटो खींचो","फोटो लो","फोटो क्लिक","फ़ोटो खींचो","फ़ोटो लो","फोटो खींचिए","photo kheecho","photo lo","सेल्फी")){
             boolean front=has(s,"selfie","front camera","సెల్ఫీ","ఫ్రంట్ కెమెరా","सेल्फी","फ्रंट कैमरा");
             return new Command(Kind.PHOTO_CAPTURE,front?"front":"back");
@@ -264,6 +266,7 @@ public final class VoiceRouter {
             float v=score(scores,i);
             if(i>0){
                 Command alternative=parse(texts.get(i),apps,contacts);Kind candidate=alternative.kind;
+                if(first.kind==Kind.ANSWER&&candidate==Kind.ANSWER)continue;
                 if((first.kind==Kind.MEDIA_VIDEO||first.kind==Kind.MEDIA_MUSIC)&&candidate==first.kind&&first.target.equals(alternative.target)&&!first.message.isEmpty())continue;
                 // A clearly spoken recipe/tutorial wins over another
                 // hypothesis that merely lost the topic word. Explicit
@@ -276,7 +279,7 @@ public final class VoiceRouter {
         Command best=alternatives(credible,apps,contacts);
         if(best.kind==Kind.AMBIGUOUS)return best;
         if(best.kind==Kind.STOP&&first.kind!=Kind.STOP)return new Command(Kind.UNKNOWN);
-        if(best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT||best.kind==Kind.SET_ALARM||best.kind==Kind.SET_TIMER||best.kind==Kind.FLASHLIGHT||best.kind==Kind.VOLUME||best.kind==Kind.SMS_DRAFT||best.kind==Kind.WHATSAPP_DRAFT||best.kind==Kind.PHOTO_CAPTURE||best.kind==Kind.ADD_ROUTINE||best.kind==Kind.SET_THEME||best.kind==Kind.WEB_SEARCH||best.kind==Kind.MAP_SEARCH){
+        if(best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT||best.kind==Kind.SET_ALARM||best.kind==Kind.SET_TIMER||best.kind==Kind.FLASHLIGHT||best.kind==Kind.VOLUME||best.kind==Kind.SMS_DRAFT||best.kind==Kind.WHATSAPP_DRAFT||best.kind==Kind.PHOTO_CAPTURE||best.kind==Kind.ADD_ROUTINE||best.kind==Kind.SET_THEME||best.kind==Kind.WEB_SEARCH||best.kind==Kind.MAP_SEARCH||best.kind==Kind.ANSWER){
             if(!first.key().equals(best.key())||(top>=0&&top<0.45f))return new Command(Kind.AMBIGUOUS);
         }
         if(first.kind!=Kind.UNKNOWN&&!first.key().equals(best.key()))return new Command(Kind.AMBIGUOUS);

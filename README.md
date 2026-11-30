@@ -416,3 +416,70 @@ match the finite local router.
 - Five Java test suites run before the Android debug APK is built and
   signature-verified. Phone-level speech accuracy, device-specific permissions
   and third-party playback still need real-device testing.
+
+## v2.4 — Conversational AI, traditional floral wallpaper, direct YouTube
+
+Version 2.3 remains preserved at commit e1fbc9a027c38264e90b1e126669507615650cfc
+and in its previous APK. The v2.4 native app retains the previous speech
+recognition and TTS settings, phone features, daily routines, and theme choices.
+
+### Conversational answers
+Tap the existing microphone and ask a basic or medium-level question. Clearly
+recognized phone commands still execute through the previous local router. The
+answer-only path cannot issue device commands or call tools. Replies are short,
+in the selected Telugu, Hindi or English language, and are read aloud through
+the unchanged regional TTS. The last two conversation turns are volatile and
+are not saved to activity history.
+
+- **Gemini Nano**: free on-device generation through Google's official ML Kit
+  prompt SDK, when the phone's AICore supports it. Settings → AI answers &
+  direct video → Check / prepare free on-device AI. The user initiates model
+  download; availability varies by model/device.
+- **Gemini Flash-Lite**: optional official Gemini Developer API (2.5 Flash-Lite
+  or 3.1 Flash-Lite). A caregiver can enable online AI and enter an unbilled
+  free-tier key from Google AI Studio. Network access, per-project limits and
+  service availability apply. No paid subscription or secret is built in.
+  Only spoken questions and recent conversation context are sent after opt-in;
+  avoid personal details. Key storage uses Android Keystore AES-GCM.
+- Common greetings and a few factual answers work locally even without either
+  model. These are clearly identified as basic answers rather than LLM
+  output. Other questions explain that an AI model needs setup. The main app
+  starts without keys. No claim of guaranteed unlimited free cloud usage.
+- Explicit, unsupported device commands are not invented or executed by an
+  AI answer. The existing contextual clarification remains in place.
+
+### Direct media playback
+The known verified Saregama Telugu recording of M. S. Subbulakshmi's
+Sri Venkateswara Suprabhatham is opened directly with the official YouTube
+watch URL (krGYd5tZe0A). Common transliteration variants map to that recording.
+An explicitly different singer or composition is not substituted.
+Other verified titles, saved favorites, evergreen Telugu/Hindi tracks and
+a Telugu paneer recipe video offer direct watch URLs without a key.
+"Play songs" defaults to a fresh YouTube music selection instead of resuming
+the paused session; "resume music" still resumes. Explicit music apps and the
+previous music preference can still be used by turning off the new YouTube
+default switch.
+
+For arbitrary new titles, Settings → AI answers & direct video → YouTube Data
+API key enables official search.list and videos.list requests. The resolver
+filters relevant playable public candidates and ranks the relevant results by
+likes, then views. This is ranking within the returned results, not a claim
+of global highest likes. Actual playback is subject to YouTube app behavior,
+availability, ads, network or account restrictions. If no accurate ID is
+available, a clearly identified search fallback remains; it never invents
+an ID, scrapes YouTube, or automates clicks inside the app. There is no
+required API key for the judges' startup.
+
+### Appearance
+Subtle drawn lotus, floral rosettes and rangoli-inspired vines decorate the
+existing Default, Light and Dark backgrounds. The central reading area,
+clock, voice orb and scam alert remain high contrast. Settings structure
+and existing controls are retained.
+
+### Verification
+Six Java self-test suites verify the previous command routes plus
+conversational questions, mixed-language phrases, verified watch IDs, fresh
+versus resume behavior and like-based ranking. GitHub Actions compiles and
+signature-verifies the APK. Live cloud calls require the owner's free keys,
+and device-specific Nano support and YouTube playback must be verified on
+actual Android hardware.
