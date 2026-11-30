@@ -7,7 +7,7 @@ final class PhoneNumberCommands {
     static boolean hasNumberWord(String raw){
         String s=VoiceRouter.norm(raw);
         return has(s,"number","numbers","num","phone no","mobile no","contact no","telephone no","cell no",
-            "నంబర్","నెంబర్","నంబరు","నెంబరు","నంబర్స్","నెంబర్స్","నం","నంబరు","नंबर","नम्बर","नंबर्स","नम्बर्स");
+            "నంబర్","నెంబర్","నంబరు","నెంబరు","నంబర్స్","నెంబర్స్","नंबर","नम्बर","नंबर्स","नम्बर्स");
     }
     private static boolean own(String s){
         return has(s,"my phone number","my own phone number","my own mobile number","phone number of mine","number of my phone","number of my mobile","my mobile number","my telephone number","my cell number","my own number","my number","my sim number","my phone no","my mobile no","own phone number","own mobile number",
@@ -45,7 +45,7 @@ final class PhoneNumberCommands {
     }
     static boolean bareContactNumber(String raw){
         String s=VoiceRouter.norm(raw);
-        return hasNumberWord(s)&&!has(s,"call","dial","ring","కాల్","कॉल","send","share","save","delete","change","add","update","edit","block","message","మెసేజ్","मैसेज","play","watch","song","video","alarm","timer","recipe","open","launch","search","record","ప్లే","అలారం","प्ले","अलार्म");
+        return hasNumberWord(s)&&!NaturalCommands.explicitCall(s)&&!has(s,"call","dial","ring","కాల్","कॉल","send","share","save","delete","change","add","update","edit","block","message","మెసేజ్","मैसेज","play","watch","song","video","alarm","timer","recipe","open","launch","search","record","ప్లే","అలారం","प्ले","अलार्म");
     }
     static String spokenDigits(String number,String lang){
         String[] words="te".equals(lang)?new String[]{"సున్నా","ఒకటి","రెండు","మూడు","నాలుగు","ఐదు","ఆరు","ఏడు","ఎనిమిది","తొమ్మిది"}:

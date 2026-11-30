@@ -25,6 +25,8 @@ public class PhoneNumberSelfTest {
         expect("tell me the phone number",contact,"");
         expect("check my phone number of a particular person",contact,"");
         expect("call Chinna",VoiceRouter.Kind.CALL,"chinna");
+        expect("మనం చిన్నాకి ఫోన్ చెయ్",VoiceRouter.Kind.CALL,"chinna");
+        check(!PhoneNumberCommands.hasNumberWord("మనం చిన్నాతో మాట్లాడదాం"),"Telugu word fragments are not number requests");
         expect("call Chinna's phone number",VoiceRouter.Kind.CALL,"chinna");
         expect("don't call Chinna",VoiceRouter.Kind.STOP,"");
         expect("do not read Chinna phone number",VoiceRouter.Kind.STOP,"");
