@@ -7,7 +7,7 @@ final class ConversationRules {
     private static boolean has(String s,String... w){return VoiceRouter.has(s,w);}
     static boolean question(String raw){
         String s=NaturalCommands.canonical(VoiceRouter.norm(raw));
-        if(s.isEmpty())return false;
+        if(s.isEmpty()||NotificationCommands.requested(s))return false;
         if(VoiceRouter.eq(s,"hello","hi","namaste","good morning","good evening","how are you","tell me more","talk to me","tell me something","i feel lonely","i feel bored","i am feeling lonely","i am feeling sad","thank you","thanks","నమస్కారం","బాగున్నావా","ధన్యవాదాలు","नमस्ते","कैसी हो","धन्यवाद"))return true;
         // Exclude direct actions, private data retrieval, cancellation, and
         // instructions to manipulate the device. A model never executes an action.

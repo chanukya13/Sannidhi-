@@ -10,7 +10,7 @@ public final class VoiceRouter {
         STOP_RECORD, MEDICINE, FAMILY_ALERT, PLAY_RECORDINGS, SCAN_MESSAGES, SET_ALARM, ALARM_TIME_NEEDED,
         SET_TIMER, TIMER_DURATION_NEEDED, SHOW_ALARMS, SHOW_TIMERS, TELL_TIME, TELL_DATE, BATTERY,
         FLASHLIGHT, VOLUME, WIFI_SETTINGS, BLUETOOTH_SETTINGS, INTERNET_SETTINGS, CAMERA,
-        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS, ADD_ROUTINE, SHOW_ROUTINES, OPEN_ROUTINE, SHOW_HELP, SHOW_APPS, SHOW_CONTACTS, SHOW_WARNINGS, DISPLAY_SETTINGS, SET_THEME, WEB_SEARCH, MAP_SEARCH, ANSWER }
+        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS, ADD_ROUTINE, SHOW_ROUTINES, OPEN_ROUTINE, SHOW_HELP, SHOW_APPS, SHOW_CONTACTS, SHOW_WARNINGS, DISPLAY_SETTINGS, SET_THEME, WEB_SEARCH, MAP_SEARCH, ANSWER, CHECK_NOTIFICATIONS }
     public static final class Item {
         public final String id, label;
         public final List<String> aliases;
@@ -177,6 +177,8 @@ public final class VoiceRouter {
             ||has(active,"no","not","cancel","vaddu","వద్దు","వద్దండి","मत","nahi","नहीं","रहने दो","మానేయ్")
             ||s.endsWith(" కాదు")||s.endsWith(" नहीं")||s.endsWith(" nahi"))return new Command(Kind.STOP);
         if(requested!=null&&(requested.kind==Kind.SHOW_WARNINGS||requested.kind==Kind.WEB_SEARCH||requested.kind==Kind.MAP_SEARCH))return requested;
+        if(query!=null&&query.kind==Kind.SCAN_MESSAGES)return query;
+        if(NotificationCommands.requested(s)&&requested==null)return new Command(Kind.CHECK_NOTIFICATIONS);
         if(query!=null)return query;
         if(requested==null&&ConversationRules.question(text))return new Command(Kind.ANSWER,"",false,text.trim());
         if(NaturalCommands.messageRequest(s)){

@@ -483,3 +483,17 @@ versus resume behavior and like-based ranking. GitHub Actions compiles and
 signature-verifies the APK. Live cloud calls require the owner's free keys,
 and device-specific Nano support and YouTube playback must be verified on
 actual Android hardware.
+
+## v2.4.1 — Notification command hotfix
+
+"Check my notifications", "read my notifications", "how many notifications",
+and equivalent Telugu/Hindi commands now route to the Android notification
+listener instead of the unrecognized-command or AI answer paths. The result
+is a spoken, on-screen summary of current active notification counts and their
+app sources, excluding duplicate group summaries. It does not read private
+notification text or send notification contents to an AI. It does not claim
+to see dismissed notification history. Android notification-listener access
+is required once: the command opens the appropriate permission screen and
+retries after returning to Sannidhi. The check runs on an independent worker
+with a bounded wait for the notification service to connect. Scam-message
+screening remains a separate command and all v2.4 features are preserved.

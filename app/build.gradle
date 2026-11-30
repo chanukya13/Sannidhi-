@@ -7,8 +7,8 @@ android {
         applicationId 'org.sannidhi.nativeapp'
         minSdk 26
         targetSdk 34
-        versionCode 15
-        versionName '2.4-native-test'
+        versionCode 16
+        versionName '2.4.1-native-test'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

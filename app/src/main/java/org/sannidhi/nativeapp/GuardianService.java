@@ -60,6 +60,23 @@ public final class GuardianService extends NotificationListenerService {
             return new Scan(true,checked,suspected);
         }catch(Exception ignored){return new Scan(false,0,0);}
     }
+    // The count and source labels come from the actual notification listener,
+    // not the app's activity history. No private body/title is read or logged.
+    static NotificationCommands.Summary notificationSummary(){
+        GuardianService service=connected.get();if(service==null)return null;
+        try{
+            StatusBarNotification[] notifications=service.getActiveNotifications();
+            if(notifications==null)return null;
+            Map<String,Integer> counts=new LinkedHashMap<>();
+            for(StatusBarNotification n:notifications){
+                if(n==null||n.getNotification()==null||(n.getNotification().flags&Notification.FLAG_GROUP_SUMMARY)!=0)continue;
+                String pkg=n.getPackageName();
+                if(pkg==null||pkg.isEmpty())continue;
+                counts.put(pkg,counts.getOrDefault(pkg,0)+1);
+            }
+            return new NotificationCommands.Summary(counts);
+        }catch(Exception e){return null;}
+    }
     static boolean available(){return connected.get()!=null;}
     private void routineUpdate(StatusBarNotification sbn){
         if(sbn==null||sbn.getNotification()==null||sbn.getPackageName().equals(getPackageName())||(sbn.getNotification().flags&Notification.FLAG_GROUP_SUMMARY)!=0)return;

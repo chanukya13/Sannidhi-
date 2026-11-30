@@ -66,7 +66,8 @@ public final class MainActivity extends Activity {
     private String pendingTorch="",pendingPhoto="";
     private boolean requestingPhoto=false,photoLaunched=false;
     private VoiceRouter.Kind pendingParameter=null;
-    private boolean waitingForNotificationAccess=false;
+    private boolean waitingForNotificationAccess=false,waitingForNotificationSummary=false;
+    private final java.util.concurrent.ExecutorService notificationWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private String callPermissionTarget="";
     private Runnable recognitionRestart;
     private Runnable silenceTimer,ttsAfter;
@@ -212,7 +213,7 @@ public final class MainActivity extends Activity {
         if(recordingStarting){cancelRecordStart();home(false);return;}
         if(requestingCall||requestingContacts||requestingMic||requestingTorch||requestingPhoto||photoLaunched)return;
         if(speaking){interruptSpeech();return;}
-        if(page.equals("action")||page.equals("answer_wait")||page.equals("video_wait"))home(false);
+        if(page.equals("action")||page.equals("answer_wait")||page.equals("video_wait")||page.equals("notification_wait"))home(false);
         if(listening){cancelRecognition();home(false);return;}
         page="listen";lastHeard="";lastStatus="";retryDetectedLocale="";clarifyingCall=false;contactRetry=false;clarificationAttempts=0;pendingParameter=null;
         listeningStarted=0;recognitionAttempts=0;
@@ -360,7 +361,7 @@ public final class MainActivity extends Activity {
         input.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,8);
         if(Build.VERSION.SDK_INT>=33){
             ArrayList<String> bias=AppAliases.publicBiasWords();
-            bias.addAll(Arrays.asList("play songs","play music","play video from YouTube","YouTube Music","Zoom class","Telegram group","daily reminder","every day at","play paneer recipe","paneer recipe","recipe","cooking video","tutorial","how to make","పనీర్ రెసిపీ","వంట వీడియో","యూట్యూబ్‌లో చూపించు","पनीर रेसिपी","खाना बनाने की विधि","यूट्यूब पर दिखाओ","show my messages","show contacts","set a reminder","take a picture","open WhatsApp","torch on","show installed apps","what time is it","daily medicine reminder","check suspicious messages","ఏం చెప్పాలి","గుర్తు పెట్టు","ఫోటో తీసుకో","मेरे मैसेज दिखाओ","याद दिलाओ"));
+            bias.addAll(Arrays.asList("play songs","play music","play video from YouTube","YouTube Music","Zoom class","Telegram group","daily reminder","every day at","play paneer recipe","paneer recipe","recipe","cooking video","tutorial","how to make","పనీర్ రెసిపీ","వంట వీడియో","యూట్యూబ్‌లో చూపించు","पनीर रेसिपी","खाना बनाने की विधि","यूट्यूब पर दिखाओ","show my messages","show contacts","set a reminder","take a picture","open WhatsApp","torch on","show installed apps","what time is it","daily medicine reminder","check suspicious messages","check my notifications","show notifications","read notifications","నోటిఫికేషన్లు చూడు","नोटिफिकेशन देखो","ఏం చెప్పాలి","గుర్తు పెట్టు","ఫోటో తీసుకో","मेरे मैसेज दिखाओ","याद दिलाओ"));
             if(data.flag("offline",false))try{java.util.Iterator<String> keys=new org.json.JSONObject(data.get("favorite_videos","{}")).keys();while(keys.hasNext()&&bias.size()<120)bias.add(keys.next());}catch(Exception ignored){}
             if(data.flag("offline",false)){
                 for(VoiceRouter.Item item:contactItems()){if(bias.size()>=100)break;bias.add(item.label);}
@@ -671,7 +672,7 @@ public final class MainActivity extends Activity {
             case STOP_RECORD:feedback(l("ఇప్పుడు రికార్డింగ్ లేదు.","अभी रिकॉर्डिंग नहीं हो रही है।","There is no active recording."));break;
             case PLAY_RECORDINGS:announceAction(l("రికార్డింగ్స్ చూపిస్తున్నా.","रिकॉर्डिंग दिखा रही हूँ।","Opening your recordings."),this::showRecordings);break;
             case OPEN:case CALL:case RECORD:case MEDICINE:case FAMILY_ALERT:
-            case SCAN_MESSAGES:case SET_ALARM:case ALARM_TIME_NEEDED:case SET_TIMER:case TIMER_DURATION_NEEDED:
+            case CHECK_NOTIFICATIONS:case SCAN_MESSAGES:case SET_ALARM:case ALARM_TIME_NEEDED:case SET_TIMER:case TIMER_DURATION_NEEDED:
             case SHOW_ALARMS:case SHOW_TIMERS:case TELL_TIME:case TELL_DATE:case BATTERY:
             case FLASHLIGHT:case VOLUME:case WIFI_SETTINGS:case BLUETOOTH_SETTINGS:case INTERNET_SETTINGS:
             case CAMERA:case SHOW_MESSAGES:case SHOW_CALLS:case SHOW_SETTINGS:case SHOW_HISTORY:case SMS_DRAFT:case WHATSAPP_DRAFT:
@@ -757,6 +758,7 @@ public final class MainActivity extends Activity {
             case MEDICINE: saveDose(c);break;
             case FAMILY_ALERT:announceAction(l("ఇంట్లో వాళ్లకి మెసేజ్ సిద్ధం చేస్తున్నా.","घर वालों के लिए मैसेज बना रही हूँ।","Preparing a family message."),()->{home(false);composeFamily(data.familyTarget(),l("సన్నిధి: ఈ మెసేజ్ ఒకసారి చూసి చెప్పండి.","सन्निधि: ज़रा इस मैसेज को देख लीजिए।","Sannidhi: Please check a suspicious message."));});break;
             case SMS_DRAFT:case WHATSAPP_DRAFT:prepareMessage(c);break;
+            case CHECK_NOTIFICATIONS:checkNotifications(true);break;
             case SCAN_MESSAGES: scanMessages(true);break;
             case SET_ALARM: setAlarm(c.target);break;
             case SET_TIMER: setTimer(c.target);break;
@@ -1156,6 +1158,86 @@ public final class MainActivity extends Activity {
                 catch(Exception e){feedback(l("టైమర్ పెట్టే యాప్ లేదు.","टाइमर वाला ऐप नहीं मिला।","No compatible timer app found."));}
             });
         }catch(Exception e){feedback(l("టైమర్ సమయం సరిగా లేదు.","टाइमर का समय सही नहीं है।","That timer duration is invalid."));}
+    }
+    private boolean notificationAccessGranted(){
+        ComponentName listener=new ComponentName(this,GuardianService.class);
+        try{
+            if(Build.VERSION.SDK_INT>=27){
+                NotificationManager manager=getSystemService(NotificationManager.class);
+                if(manager!=null&&manager.isNotificationListenerAccessGranted(listener))return true;
+            }
+            String enabled=Settings.Secure.getString(getContentResolver(),"enabled_notification_listeners");
+            if(enabled!=null)for(String part:enabled.split(":"))if(listener.equals(ComponentName.unflattenFromString(part)))return true;
+        }catch(Exception ignored){}
+        return false;
+    }
+    private boolean notificationRequestCurrent(int generation){
+        return foreground&&!settings&&generation==serviceGeneration&&page.equals("notification_wait");
+    }
+    private void checkNotifications(boolean allowPermissionPrompt){
+        home(false);
+        if(!notificationAccessGranted()&&!GuardianService.available()){
+            if(!allowPermissionPrompt){
+                feedback(l("నోటిఫికేషన్ అనుమతి ఇంకా ఇవ్వలేదు. సెట్టింగ్స్‌లో ఇవ్వండి.","नोटिफिकेशन की अनुमति अभी नहीं मिली। सेटिंग में दें।","Notification access is not enabled. Allow access in Settings."));return;
+            }
+            // Explain the one-time authorization; Android controls consent.
+            String words=l("ఒక్కసారి నోటిఫికేషన్ల అనుమతి ఇవ్వండి.","एक बार नोटिफिकेशन देखने की अनुमति दें।","Allow notification access once.");
+            announceAction(words,()->{
+                waitingForNotificationSummary=true;
+                try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
+                catch(Exception e){waitingForNotificationSummary=false;feedback(l("నోటిఫికేషన్ అనుమతి కోసం సెట్టింగ్స్ చూడండి.","नोटिफिकेशन की अनुमति के लिए सेटिंग देखें।","Open Android notification-access Settings."));}
+            });return;
+        }
+        page="notification_wait";final int generation=++serviceGeneration;
+        screen(l("నోటిఫికేషన్లు చూస్తున్నా","नोटिफिकेशन देख रही हूँ","Checking notifications"),"",l("ఒక్క క్షణం","एक पल","One moment"));
+        if(!GuardianService.available())try{android.service.notification.NotificationListenerService.requestRebind(new ComponentName(this,GuardianService.class));}catch(Exception ignored){}
+        notificationAttempt(generation,0);
+    }
+    private void notificationAttempt(int generation,int attempt){
+        if(!notificationRequestCurrent(generation))return;
+        notificationWorker.execute(()->{
+            NotificationCommands.Summary summary=GuardianService.notificationSummary();
+            ui.post(()->{
+                if(!notificationRequestCurrent(generation))return;
+                if(summary!=null){displayNotificationSummary(summary);return;}
+                // Android may bind the listener shortly after the owner
+                // grants access. Retry quietly, then give a specific error.
+                if(attempt<8){ui.postDelayed(()->notificationAttempt(generation,attempt+1),250);return;}
+                feedback(l("నోటిఫికేషన్ సేవ ఇంకా సిద్ధం కాలేదు. కొంచెం తర్వాత చూడండి.","नोटिफिकेशन सेवा अभी तैयार नहीं है। थोड़ी देर बाद देखें।","Notification access is granted, but Android has not connected the service yet. Try again shortly."));
+            });
+        });
+        if(attempt==0)ui.postDelayed(()->{if(notificationRequestCurrent(generation))feedback(l("నోటిఫికేషన్లు చూడటానికి ఆలస్యం అవుతోంది.","नोटिफिकेशन देखने में देरी हो रही है।","Android notification service is taking too long. Try again shortly."));},4000);
+    }
+    private void displayNotificationSummary(NotificationCommands.Summary summary){
+        home(false);page="notification_summary";
+        String title=l("మీ నోటిఫికేషన్లు","आपके नोटिफिकेशन","Your notifications");
+        String body;
+        if(summary.total==0)body=l("ఇప్పుడు కొత్తగా కనిపించే నోటిఫికేషన్లు లేవు.","अभी कोई नोटिफिकेशन दिखाई नहीं दे रहा।","There are no active notifications right now.");
+        else{
+            body=l("ఇప్పుడు "+summary.total+" నోటిఫికేషన్లు ఉన్నాయి.","अभी "+summary.total+" नोटिफिकेशन हैं।","You have "+summary.total+" active notifications.");
+            StringBuilder line=new StringBuilder(body);
+            int shown=0;
+            for(Map.Entry<String,Integer> source:summary.sources){
+                if(shown++>=4)break;
+                String name=notificationAppName(source.getKey());
+                line.append(" ").append(name).append(": ").append(source.getValue()).append(".");
+            }
+            if(summary.sources.size()>4)line.append(" ").append(l("ఇంకా ఇతర యాప్స్ ఉన్నాయి.","और भी ऐप हैं।","There are also other apps."));
+            body=line.toString();
+        }
+        screen(title,body,l("మైక్ నొక్కి ఇంకో పని చెప్పండి","माइक दबाकर अगला काम बताइए","Tap mic for your next command"));
+        // Only counts and app labels are spoken; message text, OTPs and
+        // other secrets stay private, and no content goes to the LLM.
+        speak(body,null,true);
+    }
+    private String notificationAppName(String pkg){
+        if(pkg.equals(getPackageName()))return l("సన్నిధి","सन्निधि","Sannidhi");
+        VoiceRouter.Item item=appFor(pkg);
+        if(item!=null)return AppAliases.regionalLabel(pkg,item.label,data.language());
+        try{
+            PackageManager manager=getPackageManager();String label=String.valueOf(manager.getApplicationLabel(manager.getApplicationInfo(pkg,0)));
+            return AppAliases.regionalLabel(pkg,label,data.language());
+        }catch(Exception e){return l("మరో యాప్","दूसरा ऐप","Another app");}
     }
     private void scanMessages(boolean promptPermission){
         GuardianService.Scan scan=GuardianService.scan();
@@ -1887,6 +1969,10 @@ public final class MainActivity extends Activity {
         if(recorder!=null){showRecordingScreen();return;}
         if(photoLaunched)return;
         if(openRoutineNotice())return;
+        if(waitingForNotificationSummary){
+            waitingForNotificationSummary=false;
+            ui.postDelayed(()->{if(foreground&&!settings&&page.equals("home"))checkNotifications(false);},250);return;
+        }
         if(waitingForNotificationAccess){
             waitingForNotificationAccess=false;ui.postDelayed(()->{if(foreground&&!settings&&page.equals("home"))scanMessages(false);},1000);return;
         }
@@ -1904,7 +1990,7 @@ public final class MainActivity extends Activity {
         super.onStop();if(recorder!=null)finishRecording(true);
     }
     @Override protected void onDestroy(){
-        foreground=false;serviceGeneration++;serviceWorker.shutdownNow();conversationHistory.clear();closeSupportProbe();contactsWorker.shutdownNow();phoneDirectory.clear();cancelRecordStart();cancelRecognition();stopSpeech();releasePlayer();if(recorder!=null)finishRecording(true);
+        foreground=false;serviceGeneration++;serviceWorker.shutdownNow();notificationWorker.shutdownNow();conversationHistory.clear();closeSupportProbe();contactsWorker.shutdownNow();phoneDirectory.clear();cancelRecordStart();cancelRecognition();stopSpeech();releasePlayer();if(recorder!=null)finishRecording(true);
         if(tts!=null)tts.shutdown();ui.removeCallbacksAndMessages(null);super.onDestroy();
     }
     @Override public void onBackPressed(){

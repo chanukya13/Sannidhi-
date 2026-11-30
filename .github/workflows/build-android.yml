@@ -45,13 +45,14 @@ jobs:
       - name: Test local intent routing and guardian rules
         run: |
           mkdir -p /tmp/sannidhi-tests
-          javac -encoding UTF-8 -d /tmp/sannidhi-tests app/src/main/java/org/sannidhi/nativeapp/{VoiceRouter,SafetyRules,AppAliases,EverydayCommands,MediaCommands,RoutineCommands,RoutineRules,SpeechRecovery,ThemePalette,NaturalCommands,ConversationRules,VideoCatalog,VideoRanking}.java tests/*.java
+          javac -encoding UTF-8 -d /tmp/sannidhi-tests app/src/main/java/org/sannidhi/nativeapp/{VoiceRouter,SafetyRules,AppAliases,EverydayCommands,MediaCommands,RoutineCommands,RoutineRules,SpeechRecovery,ThemePalette,NaturalCommands,ConversationRules,VideoCatalog,VideoRanking,NotificationCommands}.java tests/*.java
           java -cp /tmp/sannidhi-tests org.sannidhi.nativeapp.RouterSelfTest
           java -cp /tmp/sannidhi-tests org.sannidhi.nativeapp.SafetyRulesSelfTest
           java -cp /tmp/sannidhi-tests org.sannidhi.nativeapp.RoutineSelfTest
           java -cp /tmp/sannidhi-tests org.sannidhi.nativeapp.UsabilitySelfTest
           java -cp /tmp/sannidhi-tests org.sannidhi.nativeapp.NaturalCommandsSelfTest
           java -cp /tmp/sannidhi-tests org.sannidhi.nativeapp.ConversationPlaybackSelfTest
+          java -cp /tmp/sannidhi-tests org.sannidhi.nativeapp.NotificationSelfTest
       - name: Build signed debug APK
         run: |
           chmod +x gradlew
@@ -60,11 +61,11 @@ jobs:
         run: |
           "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Sannidhi-v2.4-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Sannidhi-v2.4.1-debug.apk
       - name: Upload APK for phone testing
         uses: actions/upload-artifact@v4
         with:
-          name: Sannidhi-v2.4-native-test-apk
-          path: dist/Sannidhi-v2.4-debug.apk
+          name: Sannidhi-v2.4.1-native-test-apk
+          path: dist/Sannidhi-v2.4.1-debug.apk
           if-no-files-found: error
           retention-days: 30
