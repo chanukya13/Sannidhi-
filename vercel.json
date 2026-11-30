@@ -1,0 +1,22 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "echo 'Sannidhi static browser review is ready'",
+  "outputDirectory": "review-web/dist",
+  "rewrites": [
+    { "source": "/caregiver", "destination": "/caregiver.html" },
+    { "source": "/api/health", "destination": "/health.json" },
+    { "source": "/api/ai/status", "destination": "/ai-status.json" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Permissions-Policy", "value": "microphone=(self), camera=()" }
+      ]
+    }
+  ]
+}
