@@ -10,7 +10,7 @@ public final class VoiceRouter {
         STOP_RECORD, MEDICINE, FAMILY_ALERT, PLAY_RECORDINGS, SCAN_MESSAGES, SET_ALARM, ALARM_TIME_NEEDED,
         SET_TIMER, TIMER_DURATION_NEEDED, SHOW_ALARMS, SHOW_TIMERS, TELL_TIME, TELL_DATE, BATTERY,
         FLASHLIGHT, VOLUME, WIFI_SETTINGS, BLUETOOTH_SETTINGS, INTERNET_SETTINGS, CAMERA,
-        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS, ADD_ROUTINE, SHOW_ROUTINES, OPEN_ROUTINE, SHOW_HELP, SHOW_APPS, SHOW_CONTACTS, SHOW_WARNINGS, DISPLAY_SETTINGS, SET_THEME, WEB_SEARCH, MAP_SEARCH, ANSWER, CHECK_NOTIFICATIONS }
+        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS, ADD_ROUTINE, SHOW_ROUTINES, OPEN_ROUTINE, SHOW_HELP, SHOW_APPS, SHOW_CONTACTS, SHOW_WARNINGS, DISPLAY_SETTINGS, SET_THEME, WEB_SEARCH, MAP_SEARCH, ANSWER, CHECK_NOTIFICATIONS, CONTACT_NUMBER, OWN_NUMBER }
     public static final class Item {
         public final String id, label;
         public final List<String> aliases;
@@ -71,13 +71,17 @@ public final class VoiceRouter {
             norm(other.label).startsWith(norm(item.label)+" ")&&has(s,other.aliases.toArray(new String[0]))));
         return out;
     }
-    private static List<Item> contactMatches(String text,List<Item> list){
+    private static List<Item> contactMatches(String text,List<Item> list){return contactMatches(text,list,false);}
+    private static List<Item> contactMatches(String text,List<Item> list,boolean numberLookup){
         Map<Item,String> best=new LinkedHashMap<>();String padded=" "+text+" ";
         for(Item item:list){
             for(String alias:item.aliases){
                 String w=norm(alias);if(w.isEmpty())continue;
                 boolean matched=padded.contains(" "+w+" ");
                 if(!matched)for(String end:new String[]{"కి","కు","కీ","గారికి","ki","ku","को","के","जी"}){
+                    if(padded.contains(" "+w+end+" ")){matched=true;break;}
+                }
+                if(!matched&&numberLookup)for(String end:new String[]{"గారి","యొక్క","ది","వి","నంబర్","నెంబర్","నంబరు","ka","ki","gari","का","की","के","जीका","नंबर","नम्बर"}){
                     if(padded.contains(" "+w+end+" ")){matched=true;break;}
                 }
                 if(matched&&(best.get(item)==null||w.length()>best.get(item).length()))best.put(item,w);
@@ -90,22 +94,25 @@ public final class VoiceRouter {
         return out;
     }
     static boolean isCallRequest(String text){
-        return NaturalCommands.explicitCall(text);
+        return !PhoneNumberCommands.requested(text)&&NaturalCommands.explicitCall(text);
     }
     static Command contactByName(List<String> texts,float[] scores,List<Item> contacts){
+        return contactByName(texts,scores,contacts,Kind.CALL);
+    }
+    static Command contactByName(List<String> texts,float[] scores,List<Item> contacts,Kind kind){
         if(texts==null||texts.isEmpty())return new Command(Kind.UNKNOWN);
         List<String> names=new ArrayList<>();
         for(int i=0;i<texts.size();i++){
             String t=texts.get(i);
             Command parsed=parse(t,Collections.emptyList(),contacts);
             if(parsed.kind==Kind.STOP)return new Command(Kind.STOP);
-            List<Item> found=contactMatches(norm(t),contacts);
+            List<Item> found=contactMatches(norm(t),contacts,kind==Kind.CONTACT_NUMBER);
             if(found.size()!=1){if(i==0)return new Command(found.isEmpty()?Kind.UNKNOWN:Kind.AMBIGUOUS);continue;}
             if(i==0||score(scores,i)<0||score(scores,0)<0||score(scores,i)>=Math.max(.35f,score(scores,0)-.25f))names.add(found.get(0).id);
         }
         if(names.isEmpty()||(score(scores,0)>=0&&score(scores,0)<.35f))return new Command(Kind.UNKNOWN);
         if(new HashSet<>(names).size()!=1)return new Command(Kind.AMBIGUOUS);
-        return new Command(Kind.CALL,names.get(0));
+        return new Command(kind,names.get(0));
     }
     static boolean isOpenRequest(String text){
         return NaturalCommands.openRequest(text);
@@ -176,6 +183,19 @@ public final class VoiceRouter {
         if(has(s,"don't","do not","dont","never","చేయకు","చెయ్యకు","తెరవకు","मत खोलो","मत लगाओ","मत करना","मत करो","నాకు వద్దు")
             ||has(active,"no","not","cancel","vaddu","వద్దు","వద్దండి","मत","nahi","नहीं","रहने दो","మానేయ్")
             ||s.endsWith(" కాదు")||s.endsWith(" नहीं")||s.endsWith(" nahi"))return new Command(Kind.STOP);
+        // Look up private phone numbers locally before call, dialer,
+        // contacts UI, web search or the conversational model.
+        if(!NaturalCommands.messageRequest(s)){
+            boolean numberRequest=PhoneNumberCommands.requested(s);
+            if(numberRequest||PhoneNumberCommands.bareContactNumber(s)){
+                List<Item> found=contactMatches(active,contacts,true);
+                if(numberRequest&&PhoneNumberCommands.ownOnly(s)&&found.isEmpty())return new Command(Kind.OWN_NUMBER);
+                if(numberRequest||!found.isEmpty()){
+                    if(found.size()>1)return new Command(Kind.AMBIGUOUS);
+                    return new Command(Kind.CONTACT_NUMBER,found.size()==1?found.get(0).id:"");
+                }
+            }
+        }
         if(requested!=null&&(requested.kind==Kind.SHOW_WARNINGS||requested.kind==Kind.WEB_SEARCH||requested.kind==Kind.MAP_SEARCH))return requested;
         if(query!=null&&query.kind==Kind.SCAN_MESSAGES)return query;
         if(NotificationCommands.requested(s)&&requested==null)return new Command(Kind.CHECK_NOTIFICATIONS);
@@ -281,7 +301,7 @@ public final class VoiceRouter {
         Command best=alternatives(credible,apps,contacts);
         if(best.kind==Kind.AMBIGUOUS)return best;
         if(best.kind==Kind.STOP&&first.kind!=Kind.STOP)return new Command(Kind.UNKNOWN);
-        if(best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT||best.kind==Kind.SET_ALARM||best.kind==Kind.SET_TIMER||best.kind==Kind.FLASHLIGHT||best.kind==Kind.VOLUME||best.kind==Kind.SMS_DRAFT||best.kind==Kind.WHATSAPP_DRAFT||best.kind==Kind.PHOTO_CAPTURE||best.kind==Kind.ADD_ROUTINE||best.kind==Kind.SET_THEME||best.kind==Kind.WEB_SEARCH||best.kind==Kind.MAP_SEARCH||best.kind==Kind.ANSWER){
+        if(best.kind==Kind.CONTACT_NUMBER||best.kind==Kind.OWN_NUMBER||best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT||best.kind==Kind.SET_ALARM||best.kind==Kind.SET_TIMER||best.kind==Kind.FLASHLIGHT||best.kind==Kind.VOLUME||best.kind==Kind.SMS_DRAFT||best.kind==Kind.WHATSAPP_DRAFT||best.kind==Kind.PHOTO_CAPTURE||best.kind==Kind.ADD_ROUTINE||best.kind==Kind.SET_THEME||best.kind==Kind.WEB_SEARCH||best.kind==Kind.MAP_SEARCH||best.kind==Kind.ANSWER){
             if(!first.key().equals(best.key())||(top>=0&&top<0.45f))return new Command(Kind.AMBIGUOUS);
         }
         if(first.kind!=Kind.UNKNOWN&&!first.key().equals(best.key()))return new Command(Kind.AMBIGUOUS);

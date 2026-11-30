@@ -18,7 +18,7 @@ final class IntentInterpreter {
         String s=VoiceRouter.norm(raw);
         return !s.isEmpty()&&s.length()<=900&&(confidence<0||confidence>=.45f)
             &&!VoiceRouter.has(s,"do not","don't","dont","never","cancel","stop","not","వద్దు","చేయకు","చెయ్యకు","मत","नहीं","radd","vaddu")
-            &&!VoiceRouter.isCallRequest(raw)&&!NaturalCommands.messageRequest(s)
+            &&!PhoneNumberCommands.requested(raw)&&!VoiceRouter.isCallRequest(raw)&&!NaturalCommands.messageRequest(s)
             &&!VoiceRouter.has(s,"password","otp","pin","bank account","aadhaar","delete","erase","reset","pay","transfer money","purchase");
     }
     static String prompt(String raw,String lang){

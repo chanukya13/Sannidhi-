@@ -23,7 +23,7 @@ import java.util.*;
 
 public final class MainActivity extends Activity {
     private static final int GREEN=0xff14392E, CREAM=0xffFFF7E4, GOLD=0xffFFD990, MUTED=0xffC4DCD0, RED=0xff912F32;
-    private static final int MIC=11,CALL=12,NOTIFY=13,RECORD_MIC=15,CONTACTS_PERMISSION=16,TORCH_PERMISSION=17,PHOTO_PERMISSION=18,PHOTO_CAPTURE_RESULT=19;
+    private static final int MIC=11,CALL=12,NOTIFY=13,RECORD_MIC=15,CONTACTS_PERMISSION=16,TORCH_PERMISSION=17,PHOTO_PERMISSION=18,PHOTO_CAPTURE_RESULT=19,OWN_NUMBER_PERMISSION=20;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private LocalData data;
     private SecretStore secrets;
@@ -40,6 +40,8 @@ public final class MainActivity extends Activity {
     private final PhoneDirectory phoneDirectory=new PhoneDirectory();
     private final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean requestingContacts=false,contactRetry=false,clarifyingCall=false,contactsLoaded=false;
+    private boolean clarifyingNumber=false,requestingOwnNumber=false;
+    private long ownNumberRequestedAt;
     private int clarificationAttempts=0;
     private String lastRecognitionLocale="",lastSuccessfulSpeechLocale="",detectedSpeechLocale="",retryDetectedLocale="";
     private String lastRecognizerError="";
@@ -201,7 +203,7 @@ public final class MainActivity extends Activity {
     }
     private void status(String value){lastStatus=value;if(diagnostic!=null&&!settings)diagnostic.setText(value);}
     private void home(boolean clearTranscript){
-        serviceGeneration++;cancelRecognition();stopSpeech();page="home";recognitionAttempts=0;listeningStarted=0;contactRetry=false;clarifyingCall=false;clarificationAttempts=0;pendingParameter=null;
+        serviceGeneration++;cancelRecognition();stopSpeech();page="home";recognitionAttempts=0;listeningStarted=0;contactRetry=false;clarifyingCall=false;clarifyingNumber=false;clarificationAttempts=0;pendingParameter=null;
         if(clearTranscript){lastHeard="";lastStatus="";}
         if(settings)return;
         String name=data.elder();
@@ -214,11 +216,11 @@ public final class MainActivity extends Activity {
         if(settings)return;
         if(recorder!=null){finishRecording(true);return;}
         if(recordingStarting){cancelRecordStart();home(false);return;}
-        if(requestingCall||requestingContacts||requestingMic||requestingTorch||requestingPhoto||photoLaunched)return;
+        if(requestingCall||requestingContacts||requestingOwnNumber||requestingMic||requestingTorch||requestingPhoto||photoLaunched)return;
         if(speaking){interruptSpeech();return;}
-        if(page.equals("action")||page.equals("answer_wait")||page.equals("video_wait")||page.equals("notification_wait"))home(false);
+        if(page.equals("action")||page.equals("answer_wait")||page.equals("video_wait")||page.equals("notification_wait")||page.equals("number_wait"))home(false);
         if(listening){cancelRecognition();home(false);return;}
-        page="listen";lastHeard="";lastStatus="";retryDetectedLocale="";clarifyingCall=false;contactRetry=false;clarificationAttempts=0;pendingParameter=null;
+        page="listen";lastHeard="";lastStatus="";retryDetectedLocale="";clarifyingCall=false;clarifyingNumber=false;contactRetry=false;clarificationAttempts=0;pendingParameter=null;
         listeningStarted=0;recognitionAttempts=0;
         screen(l("చెప్పండి","जी, बताइए","I'm listening"),l("ఏం చేయమంటారు?","क्या कर दूँ?","What would you like me to do?"),"");
         startRecognition();
@@ -380,7 +382,7 @@ public final class MainActivity extends Activity {
         return input;
     }
     private void startRecognition(){
-        if(!foreground||settings||speaking||recorder!=null||listening||requestingCall||requestingContacts||requestingMic)return;
+        if(!foreground||settings||speaking||recorder!=null||listening||requestingCall||requestingContacts||requestingOwnNumber||requestingMic)return;
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             requestingMic=true;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);return;
         }
@@ -616,7 +618,8 @@ public final class MainActivity extends Activity {
         status("");heard.setText(l("విన్న మాట: ","सुना: ","Heard: ")+lastHeard);
         if(VoiceRouter.isReplay(lastHeard)&&!lastPrompt.isEmpty()){speak(lastPrompt,null,false);return;}
         boolean isMessage=NaturalCommands.messageRequest(NaturalCommands.canonical(primary));
-        if(hasContactsPermission()&&!contactsLoaded&&(VoiceRouter.isCallRequest(lastHeard)||isMessage)){
+        boolean numberPhrase=PhoneNumberCommands.requested(lastHeard);
+        if(hasContactsPermission()&&!contactsLoaded&&(VoiceRouter.isCallRequest(lastHeard)||isMessage||clarifyingNumber||(numberPhrase&&!PhoneNumberCommands.ownOnly(lastHeard)))){
             page="contact_loading";status(l("ఒక్క క్షణం…","एक पल…","Checking contacts…"));
             refreshContacts(()->{if(foreground&&!settings&&page.equals("contact_loading"))handleResults(nonempty,aligned);});return;
         }
@@ -637,8 +640,35 @@ public final class MainActivity extends Activity {
             feedback(l("సమయం అర్థం కాలేదు. ఏమీ పెట్టలేదు.","समय समझ नहीं आया। कुछ नहीं लगाया।","I did not get the time. Nothing was scheduled."));return;
         }
         List<VoiceRouter.Item> contacts=contactItems();
-        VoiceRouter.Command command=clarifyingCall?VoiceRouter.contactByName(nonempty,aligned,contacts):VoiceRouter.finalCommand(nonempty,aligned,apps,contacts);
+        boolean numberFollowup=clarifyingNumber;
+        VoiceRouter.Kind primaryKind=VoiceRouter.parse(lastHeard,apps,contacts).kind;
+        boolean readNumber=numberPhrase||primaryKind==VoiceRouter.Kind.CONTACT_NUMBER||primaryKind==VoiceRouter.Kind.OWN_NUMBER;
+        VoiceRouter.Command command=numberFollowup&&!readNumber?VoiceRouter.contactByName(nonempty,aligned,contacts,VoiceRouter.Kind.CONTACT_NUMBER):
+            clarifyingCall&&!readNumber?VoiceRouter.contactByName(nonempty,aligned,contacts):VoiceRouter.finalCommand(nonempty,aligned,apps,contacts);
         if(clarifyingCall)clarifyingCall=false;
+        // Number queries and their clarification replies never fall through
+        // to the dialer, contacts screen, or AI when unresolved.
+        if(numberFollowup||readNumber||command.kind==VoiceRouter.Kind.CONTACT_NUMBER||command.kind==VoiceRouter.Kind.OWN_NUMBER){
+            if(command.kind==VoiceRouter.Kind.STOP){quietHome();return;}
+            if(command.kind==VoiceRouter.Kind.OWN_NUMBER){clarifyingNumber=false;readOwnNumber();return;}
+            if(command.kind==VoiceRouter.Kind.CONTACT_NUMBER&&!command.target.isEmpty()&&!contactNumber(command.target).isEmpty()){
+                clarifyingNumber=false;readContactNumber(command.target);return;
+            }
+            if(!hasContactsPermission()){requestContactPermission(nonempty,aligned);return;}
+            clarifyingNumber=false;
+            if(command.kind==VoiceRouter.Kind.CONTACT_NUMBER&&!command.target.isEmpty()){
+                feedback(l("ఆ నంబర్ సేవ్ చేసి లేదు.","उसका नंबर सेव नहीं है।","That contact has no saved number."));return;
+            }
+            if(numberFollowup){
+                feedback(l("ఆ పేరు స్పష్టంగా దొరకలేదు. పేరు, నంబర్ సేవ్ చేశారో చూడండి.","वह नाम साफ़ नहीं मिला। देखिए कि नाम और नंबर सेव हैं।","I couldn't find a unique saved number for that name."));return;
+            }
+            askNumberContact();return;
+        }
+        // Opposing credible hypotheses (call versus number lookup) must not
+        // become a dial request through the old contact clarification path.
+        if(command.kind==VoiceRouter.Kind.AMBIGUOUS&&nonempty.stream().anyMatch(w->PhoneNumberCommands.requested(w))){
+            feedback(l("నంబర్ చెప్పాలా, కాల్ చేయాలా అనేది స్పష్టంగా వినిపించలేదు. ఒక్కసారి చెప్పండి.","नंबर बताना है या कॉल करना है, साफ़ नहीं सुना। एक बार बताइए।","I couldn't tell whether you want the number or a call. Please say it once more."));return;
+        }
         if(command.kind==VoiceRouter.Kind.UNKNOWN&&VoiceRouter.isOpenRequest(lastHeard)){
             VoiceRouter.Command known=VoiceRouter.finalCommand(nonempty,aligned,AppAliases.knownItems(),contacts);
             if(known.kind==VoiceRouter.Kind.OPEN)command=known;
@@ -757,6 +787,8 @@ public final class MainActivity extends Activity {
             case WEB_SEARCH:openPublicSearch(c.message);break;
             case MAP_SEARCH:openMapSearch(c.target,c.message);break;
             case OPEN: openInstalled(c.target);break;
+            case CONTACT_NUMBER:readContactNumber(c.target);break;
+            case OWN_NUMBER:readOwnNumber();break;
             case CALL: callContact(c.target);break;
             case RECORD: startRecording();break;
             case MEDICINE: saveDose(c);break;
@@ -1357,6 +1389,48 @@ public final class MainActivity extends Activity {
             }catch(Exception e){data.log("apps","failed",name);feedback(l("యాప్ తెరవలేదు.","ऐप नहीं खुला।","Android could not open "+name));}
         });
     }
+    private void askNumberContact(){
+        home(false);page="clarify";clarifyingNumber=true;clarificationAttempts=1;
+        String prompt=l("ఎవరి నంబర్ కావాలి? పూర్తి పేరు చెప్పండి.","किसका नंबर चाहिए? पूरा नाम बताइए।","Whose number would you like? Say the full name.");
+        screen(prompt,"","");speak(prompt,()->{if(foreground&&!settings&&clarifyingNumber&&page.equals("clarify"))startRecognition();},true);
+    }
+    private void readContactNumber(String id){
+        String number=PhoneDirectory.cleanNumber(contactNumber(id));
+        if(number.isEmpty()){feedback(l("ఆ నంబర్ సేవ్ చేసి లేదు.","उसका नंबर सेव नहीं है।","That contact has no saved number."));return;}
+        String name=contactName(id);
+        showSpokenNumber(l(name+" నంబర్",name+" का नंबर",name+"'s phone number"),number);
+    }
+    private void showSpokenNumber(String title,String number){
+        // Display the real local number and pronounce each digit, including
+        // zeroes and the country code. Do not log it or give it to the LLM.
+        home(false);page="number_result";
+        screen(title,number,l("మళ్లీ చెప్పు అనండి","फिर से बोलो कहिए","Say repeat to hear it again"));
+        speak(title+". "+PhoneNumberCommands.spokenDigits(number,data.language()),null,true);
+    }
+    private void readOwnNumber(){
+        String saved=PhoneDirectory.cleanNumber(data.get("own_number",""));
+        if(!saved.isEmpty()){showOwnNumber(saved);return;}
+        if(checkSelfPermission(Manifest.permission.READ_PHONE_NUMBERS)!=PackageManager.PERMISSION_GRANTED){
+            home(false);page="number_permission";requestingOwnNumber=true;ownNumberRequestedAt=SystemClock.elapsedRealtime();
+            requestPermissions(new String[]{Manifest.permission.READ_PHONE_NUMBERS},OWN_NUMBER_PERMISSION);return;
+        }
+        home(false);page="number_wait";final int generation=++serviceGeneration;
+        screen(l("ఒక్క క్షణం…","एक पल…","One moment…"),l("మీ నంబర్ చూస్తున్నా.","आपका नंबर देख रही हूँ।","Checking your number."),"");
+        serviceWorker.execute(()->{
+            String found=OwnPhoneNumber.read(getApplicationContext());
+            ui.post(()->{
+                if(!foreground||settings||generation!=serviceGeneration||!page.equals("number_wait"))return;
+                if(!found.isEmpty())showOwnNumber(found);else ownNumberUnavailable();
+            });
+        });
+        ui.postDelayed(()->{if(foreground&&!settings&&generation==serviceGeneration&&page.equals("number_wait"))ownNumberUnavailable();},5000);
+    }
+    private void showOwnNumber(String number){
+        showSpokenNumber(l("మీ ఫోన్ నంబర్","आपका फ़ोन नंबर","Your phone number"),number);
+    }
+    private void ownNumberUnavailable(){
+        feedback(l("మీ సిమ్ నంబర్ కనిపించడం లేదు. సెట్టింగ్స్‌లో మీ నంబర్ ఒకసారి సేవ్ చేయండి.","सिम से आपका नंबर नहीं मिला। सेटिंग में अपना नंबर एक बार सेव करें।","Your SIM number isn't available. Save your own number once in Settings."));
+    }
     private void callContact(String id){
         String number=contactNumber(id);if(number.isEmpty()){
             feedback(l("ఈ నంబర్ సెట్టింగ్స్‌లో పెట్టాలి.","पहले सेटिंग में नंबर जोड़िए।","Add this person’s phone number in Settings."));return;
@@ -1794,6 +1868,7 @@ public final class MainActivity extends Activity {
         TextView intro=text(l("ఏది మార్చాలో ఎంచుకోండి.","जो बदलना है, चुनिए।","Choose what you want to change."),16,GREEN,false);add(settingsDashboard,intro,-2);
         LinearLayout profile=makeSettingsPanel(list,"◉",l("నా వివరాలు, రూపం","मेरी जानकारी, रूप","Personal & appearance"),l("పేరు, భాష, రంగులు","नाम, भाषा, रंग","Name, language, theme"));
         LinearLayout basic=card(profile);EditText elder=field(basic,l("హోమ్‌లో పేరు","होम पर नाम","Home name"),data.elder(),android.text.InputType.TYPE_CLASS_TEXT);
+        EditText ownNumber=field(basic,l("నా ఫోన్ నంబర్ (ఐచ్ఛికం)","मेरा फ़ोन नंबर (वैकल्पिक)","My phone number (optional)"),data.get("own_number",""),android.text.InputType.TYPE_CLASS_PHONE);
         section(basic,l("భాష","भाषा","Language"));
         Spinner language=spinner(Arrays.asList("తెలుగు","हिन्दी","English"));language.setSelection(data.language().equals("te")?0:data.language().equals("hi")?1:2);add(basic,language,52);
         add(basic,text(l("భాష మార్చాక కింద సేవ్ నొక్కండి.","भाषा बदलकर नीचे सेव करें।","Select a language, then tap Save."),13,GREEN,false),-2);
@@ -1885,7 +1960,10 @@ public final class MainActivity extends Activity {
             String name=elder.getText().toString().trim(),proposed=reminder.getText().toString().trim();
             if(name.isEmpty()){showSettingsPanel(profile);elder.setError(l("పేరు ఇవ్వండి","नाम लिखें","Enter a name"));elder.requestFocus();return;}
             if(!proposed.matches("([01][0-9]|2[0-3]):[0-5][0-9]")){showSettingsPanel(safety);reminder.setError(l("21:00 లాగా ఇవ్వండి","21:00 की तरह लिखें","Use HH:mm, e.g. 21:00"));reminder.requestFocus();return;}
+            String ownRaw=ownNumber.getText().toString().trim(),ownClean=PhoneDirectory.cleanNumber(ownRaw);
+            if(!ownRaw.isEmpty()&&ownClean.isEmpty()){showSettingsPanel(profile);ownNumber.setError(l("సరైన నంబర్ ఇవ్వండి","सही नंबर दें","Enter a valid number"));ownNumber.requestFocus();return;}
             Map<String,String> values=new LinkedHashMap<>();Map<String,Boolean> flags=new LinkedHashMap<>();
+            values.put("own_number",ownClean);
             String selectedTheme=ThemePalette.OPTIONS[theme.getSelectedItemPosition()];boolean themeChanged=!selectedTheme.equals(data.theme());values.put("theme",selectedTheme);
             values.put("elder",name);values.put("language",language.getSelectedItemPosition()==0?"te":language.getSelectedItemPosition()==1?"hi":"en");
             values.put("voice_provider",voiceProvider.getSelectedItemPosition()==1?"android":"auto");values.put("listen_language",listenValues[listeningLanguage.getSelectedItemPosition()]);values.put("music_provider",musicIds.get(musicProvider.getSelectedItemPosition()));values.put("reminder_time",proposed);
@@ -1933,6 +2011,12 @@ public final class MainActivity extends Activity {
                 });
             }else if(callContext&&foreground){feedback(l("కాంటాక్ట్స్ పర్మిషన్ ఇవ్వాలి.","कॉन्टैक्ट्स की अनुमति चाहिए।","Contact permission is needed."));}
             else toast(l("కాంటాక్ట్స్ అనుమతి ఇవ్వలేదు.","कॉन्टैक्ट की अनुमति नहीं मिली।","Contacts permission not granted."));
+        }else if(code==OWN_NUMBER_PERMISSION){
+            boolean recent=requestingOwnNumber&&SystemClock.elapsedRealtime()-ownNumberRequestedAt<45000;
+            requestingOwnNumber=false;
+            if(recent)ui.postDelayed(()->{if(foreground&&!settings&&page.equals("number_permission")){
+                if(allowed)readOwnNumber();else ownNumberUnavailable();
+            }},300);
         }else if(code==PHOTO_PERMISSION){
             requestingPhoto=false;String facing=pendingPhoto;pendingPhoto="";
             if(allowed)ui.postDelayed(()->{if(foreground&&!settings&&page.equals("photo_permission"))takePhoto(facing);},300);
@@ -1997,14 +2081,14 @@ public final class MainActivity extends Activity {
             waitingForNotificationAccess=false;ui.postDelayed(()->{if(foreground&&!settings&&page.equals("home"))scanMessages(false);},1000);return;
         }
         greetIfIdle();
-        if(!settings&&recorder==null&&!requestingMic&&!requestingCall)checkAlerts();
+        if(!settings&&recorder==null&&!requestingMic&&!requestingCall&&!requestingOwnNumber)checkAlerts();
     }
     @Override protected void onPause(){
         super.onPause();foreground=false;serviceGeneration++;cancelRecognition();stopSpeech();releasePlayer();
         if(recordingStarting)cancelRecordStart();
         // Pausing during a permission prompt or transient overlay is not
         // the same as leaving the visible recorder.
-        if(recorder==null&&!settings&&!requestingMic&&!requestingCall&&!recordPermissionPending&&!requestingContacts&&!requestingTorch&&!requestingPhoto&&!photoLaunched)home(false);
+        if(recorder==null&&!settings&&!requestingMic&&!requestingCall&&!recordPermissionPending&&!requestingContacts&&!requestingOwnNumber&&!requestingTorch&&!requestingPhoto&&!photoLaunched)home(false);
     }
     @Override protected void onStop(){
         super.onStop();if(recorder!=null)finishRecording(true);

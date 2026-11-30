@@ -544,3 +544,21 @@ and verify the debug APK. Model setup and on-device recognition/playback
 still require testing on actual Android hardware.
 
 Version 2.5.1 adds recovery when Android AICore is already downloading or its provisioning callback stalls; the approved local-model fallback is used if necessary.
+
+### Version 2.5.2 — spoken phone numbers
+
+Preserves v2.5.1 and adds a dedicated read-only phone-number action:
+“Tell me Chinna's phone number”, “చిన్నా నంబర్ చెప్పు”, “चिन्ना का नंबर बताओ”,
+or “Check my phone number”. Saved nicknames and device contacts are resolved
+locally. The actual stored number is displayed and spoken digit by digit in the
+chosen language, including leading zeroes and the country code. Unclear names
+receive one name clarification; conflicting requests never dial a contact.
+The lookup does not send phone numbers to the AI or log them.
+
+For the owner's number, Android first uses the optional number saved under
+Settings > Personal & appearance. If it is blank, Sannidhi requests the
+READ_PHONE_NUMBERS permission only when needed and reads the default voice
+subscription (the default subscription if no voice default exists). Some
+carriers do not expose their number to Android. In that case, save it once in
+the optional field; no number is guessed. All other interface and functionality
+remain unchanged.
