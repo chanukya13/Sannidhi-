@@ -105,6 +105,9 @@ public final class MainActivity extends Activity {
     private GradientDrawable round(int color,int radius){
         GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;
     }
+    private android.graphics.drawable.Drawable glass(int color,int radius,boolean raised){
+        return PremiumStyle.surface(color,dp(radius),dp(1),raised);
+    }
     private TextView text(String value,float size,int color,boolean bold){
         TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color==GREEN?palette.ink:color==CREAM?palette.homeInk:color==GOLD?palette.homeAccent:color==MUTED?palette.homeMuted:color);
         t.setGravity(Gravity.CENTER);t.setPadding(dp(8),dp(5),dp(8),dp(5));
@@ -113,7 +116,7 @@ public final class MainActivity extends Activity {
     }
     private Button button(String label,int color){
         Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextSize(18);
-        b.setTextColor(color==GOLD?palette.accentInk:color==GREEN?palette.primaryInk:0xfffff7e4);b.setBackground(round(color==GOLD?palette.accent:color==GREEN?palette.primary:color,14));b.setPadding(dp(12),dp(12),dp(12),dp(12));return b;
+        b.setTextColor(color==GOLD?palette.accentInk:color==GREEN?palette.primaryInk:0xfffff7e4);b.setBackground(glass(color==GOLD?palette.accent:color==GREEN?palette.primary:color,23,true));b.setElevation(dp(2));b.setMinHeight(dp(50));b.setPadding(dp(12),dp(12),dp(12),dp(12));return b;
     }
     private void add(LinearLayout p,View v,int height){
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,height==-2?-2:dp(height));
@@ -124,7 +127,7 @@ public final class MainActivity extends Activity {
         if(palette.id.equals("dark"))setTheme(R.style.AppThemeDark);
         super.onCreate(saved);NativeNotifications.setup(this);
         systemChrome(palette.home,palette.lightChrome);
-        refreshApps();buildLauncher();home(false);probeSpeechSupport();
+        refreshApps();buildLauncher();home(false);probeSpeechSupport();serviceWorker.execute(DefaultAssistant::probe);
         tts=new TextToSpeech(this,status->ui.post(()->{
             ttsReady=status==TextToSpeech.SUCCESS;
             if(ttsReady){
@@ -157,7 +160,7 @@ public final class MainActivity extends Activity {
         brand.setOnLongClickListener(v->{showSettings();return true;});
         top.addView(brand,new LinearLayout.LayoutParams(0,dp(54),1));
         ImageButton settingsButton=new ImageButton(this);
-        settingsButton.setBackground(round(palette.accent,14));settingsButton.setPadding(dp(12),dp(10),dp(12),dp(10));
+        settingsButton.setBackground(glass(palette.accent,19,true));settingsButton.setElevation(dp(3));settingsButton.setPadding(dp(12),dp(10),dp(12),dp(10));
         settingsButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
         settingsButton.setImageResource(R.drawable.ic_settings);settingsButton.setColorFilter(palette.accentInk);
         settingsButton.setContentDescription(l("సెట్టింగ్స్","सेटिंग्स","Settings"));
@@ -173,7 +176,7 @@ public final class MainActivity extends Activity {
         orb=button("🎙",GOLD);orb.setTextSize(32);orb.setContentDescription(l("వినడం మొదలు","सुनना शुरू करें","Start listening"));
         LinearLayout.LayoutParams circle=new LinearLayout.LayoutParams(dp(130),dp(130));
         circle.gravity=Gravity.CENTER;circle.topMargin=dp(14);centre.addView(orb,circle);
-        orb.setBackground(round(palette.accent,100));
+        orb.setBackground(PremiumStyle.orb(palette.accent,dp(9)));orb.setElevation(dp(10));
         orb.setOnClickListener(v->onOrb());
         heard=text("",15,MUTED,false);heard.setMaxLines(3);add(root,heard,-2);
         diagnostic=text("",13,MUTED,false);diagnostic.setMaxLines(3);add(root,diagnostic,-2);
@@ -192,7 +195,7 @@ public final class MainActivity extends Activity {
         heard.setText(lastHeard.isEmpty()?"":l("విన్న మాట: ","सुना: ","Heard: ")+lastHeard);
         diagnostic.setText(lastStatus);
         orb.setText(recorder!=null?"■":listening?"●":"🎙");
-        orb.setBackground(round(recorder!=null?RED:palette.accent,100));
+        orb.setBackground(PremiumStyle.orb(recorder!=null?RED:palette.accent,dp(9)));
         orb.setTextColor(recorder!=null?0xfffff7e4:palette.accentInk);
         orb.setContentDescription(recorder!=null?l("రికార్డింగ్ ఆపు","रिकॉर्डिंग रोकें","Stop recording"):listening?l("వినడం ఆపు","सुनना रोकें","Stop listening"):l("వినడం మొదలు","सुनना शुरू करें","Start listening"));
     }
@@ -654,6 +657,7 @@ public final class MainActivity extends Activity {
         }
         if(command.kind==VoiceRouter.Kind.UNKNOWN||command.kind==VoiceRouter.Kind.AMBIGUOUS){
             if(command.kind==VoiceRouter.Kind.AMBIGUOUS){handleUnknown(true);return;}
+            if(IntentInterpreter.eligible(lastHeard,aligned[0])&&nonempty.stream().noneMatch(w->VoiceRouter.parse(w,apps,contacts).kind==VoiceRouter.Kind.STOP)){interpretNaturalRequest(lastHeard);return;}
             handleUnknown(false);return;
         }
         lastUnknownPhrase="";lastUnknownAt=0;
@@ -800,40 +804,71 @@ public final class MainActivity extends Activity {
             default:home(false);break;
         }
     }
+    private void interpretNaturalRequest(String phrase){
+        requestAssistant(phrase,true);
+    }
     private void answerQuestion(String question){
         if(question==null||question.trim().isEmpty()){showCommandHelp(NaturalCommands.Hint.GENERAL,false);return;}
+        String local=ConversationRules.localAnswer(question,data.language());
+        if(!local.isEmpty()){showConversationAnswer(question,local,"local");return;}
+        requestAssistant(question,false);
+    }
+    private void requestAssistant(String question,boolean interpret){
         final String q=question.trim().length()>900?question.trim().substring(0,900):question.trim();
         final String lang=data.language();
-        String local=ConversationRules.localAnswer(q,lang);
-        if(!local.isEmpty()){showConversationAnswer(q,local,"local");return;}
+        if(!DefaultAssistant.ready(this)){
+            if(DefaultAssistant.installing()){
+                feedback(l("AI సిద్ధం అవుతోంది. అప్పటివరకు ఫోన్ పనులు చేయొచ్చు.","AI तैयार हो रही है। तब तक फ़ोन के काम कर सकते हैं।","AI is being prepared. You can still use phone commands."));return;
+            }
+            if(!data.flag("ai_setup_offered",false)){
+                data.setFlag("ai_setup_offered",true);offerDefaultAssistant(null);return;
+            }
+            if(interpret){handleUnknown(false);return;}
+            feedback(l("AI ఇంకా సిద్ధం కాలేదు. సెట్టింగ్స్‌లో ఒక్కసారి సిద్ధం చేయండి.","AI अभी तैयार नहीं है। सेटिंग में एक बार तैयार करें।","AI is not ready. Enable it once in Settings."));return;
+        }
         home(false);page="answer_wait";final int generation=++serviceGeneration;
-        screen(l("ఒక్క క్షణం…","एक पल…","One moment…"),l("మీ ప్రశ్నకు సమాధానం చూస్తున్నా.","आपके सवाल का जवाब ढूँढ रही हूँ।","Finding an answer to your question."),l("మైక్ నొక్కితే ఆగుతుంది","माइक दबाकर रोकें","Tap mic to cancel"));
-        String history=String.join("\n",conversationHistory);
-        String prompt=ConversationRules.prompt(q,lang,history);
-        boolean cloud=data.flag("conversation_cloud",false);
-        String key=cloud?secrets.get("gemini"):"";
-        String model=data.get("conversation_model",CloudAnswer.MODELS[0]);
+        screen(l("ఒక్క క్షణం…","एक पल…","One moment…"),interpret?l("మీ మాట అర్థం చేసుకుంటున్నా.","आपकी बात समझ रही हूँ।","Understanding your request."):l("మీ ప్రశ్నకు సమాధానం చూస్తున్నా.","आपके सवाल का जवाब ढूँढ रही हूँ।","Finding an answer."),l("మైక్ నొక్కితే ఆగుతుంది","माइक दबाकर रोकें","Tap mic to cancel"));
+        final String prompt=interpret?IntentInterpreter.prompt(q,lang):ConversationRules.prompt(q,lang,String.join("\n",conversationHistory));
+        final List<VoiceRouter.Item> availableApps=new ArrayList<>(apps);
         serviceWorker.execute(()->{
-            String result="",source="";
-            // Configured cloud is used only by explicit opt-in. Only the
-            // question and short in-memory conversation are included.
-            if(cloud&&!key.isEmpty())try{result=CloudAnswer.ask(key,model,prompt);if(!result.isEmpty())source="Gemini Flash-Lite";}catch(Exception ignored){}
-            if(result.isEmpty()){result=LocalNano.answer(prompt);if(!result.isEmpty())source="Gemini Nano";}
-            final String answer=result,engine=source;
+            String answer=DefaultAssistant.generate(getApplicationContext(),prompt);
+            VoiceRouter.Command route=interpret?IntentInterpreter.decode(answer,q,availableApps):null;
             ui.post(()->{
                 if(!foreground||settings||generation!=serviceGeneration||!page.equals("answer_wait"))return;
-                if(!answer.isEmpty())showConversationAnswer(q,answer,engine);
-                else{
-                    home(false);page="answer";
-                    String words=l("ఇప్పుడు AI సమాధానం అందుబాటులో లేదు. ఇంట్లో వాళ్లు సెట్టింగ్స్‌లో ఉచిత AI మోడల్ సిద్ధం చేయాలి.","अभी AI जवाब उपलब्ध नहीं है। घर वाले सेटिंग में मुफ़्त AI मॉडल तैयार करें।","AI answers are not available on this phone yet. Ask your family to enable a free model in Settings.");
-                    screen(l("సమాధానం","जवाब","Answer"),words,l("మైక్ నొక్కి చెప్పండి","माइक दबाकर बोलिए","Tap the mic and speak"));speak(words,null,true);
+                if(interpret){
+                    if(route.kind==VoiceRouter.Kind.ANSWER){showConversationAnswer(q,route.message,DefaultAssistant.name(this));return;}
+                    if(route.kind!=VoiceRouter.Kind.UNKNOWN){lastUnknownPhrase="";lastUnknownAt=0;execute(route);return;}
+                    handleUnknown(false);return;
                 }
+                if(!answer.isEmpty())showConversationAnswer(q,answer,DefaultAssistant.name(this));
+                else feedback(l("ఇప్పుడు AI సమాధానం రాలేదు. కొంచెం తర్వాత అడగండి.","अभी AI का जवाब नहीं मिला। थोड़ा बाद में पूछिए।","AI could not answer just now. Please try later."));
             });
         });
-        // No hanging screen if a device service fails or takes too long.
         ui.postDelayed(()->{if(foreground&&!settings&&generation==serviceGeneration&&page.equals("answer_wait")){
             home(false);feedback(l("సమాధానం రావడానికి ఎక్కువ సమయం పడుతోంది. కొంచెం తర్వాత అడగండి.","जवाब आने में समय लग रहा है। बाद में पूछिए।","The answer is taking too long. Please try again later."));
-        }},26000);
+        }},35000);
+    }
+    private String assistantState(){
+        if(DefaultAssistant.installing())return l("AI సిద్ధం అవుతోంది. ","AI तैयार हो रही है। ","Preparing AI. ")+Math.max(0,DefaultAssistant.progress())+"%";
+        if(DefaultAssistant.ready(this))return l("AI సిద్ధం · కీ అవసరం లేదు","AI तैयार · की की ज़रूरत नहीं","AI ready · no key needed")+" · "+DefaultAssistant.name(this);
+        if(DefaultAssistant.failed())return l("AI సిద్ధం కాలేదు. మళ్లీ ప్రయత్నించండి.","AI तैयार नहीं हुई। फिर कोशिश करें।","AI setup did not complete. Try again.");
+        return l("ఒక్కసారి సిద్ధం చేయండి · ఉచితం","एक बार तैयार करें · मुफ़्त","One-time setup · free");
+    }
+    private void offerDefaultAssistant(TextView state){
+        if(DefaultAssistant.ready(this)||DefaultAssistant.installing()){if(state!=null)state.setText(assistantState());return;}
+        new AlertDialog.Builder(this)
+            .setTitle(l("ఉచిత AI సిద్ధం చేద్దామా?","मुफ़्त AI तैयार करें?","Prepare free AI"))
+            .setMessage(l("AI ఫోన్‌లోనే పనిచేస్తుంది. కీ అవసరం లేదు. అవసరమైతే ఒక్కసారి 547 MB వరకు డౌన్‌లోడ్ అవుతుంది. వైఫై వాడండి.","AI फ़ोन में ही चलेगी। की नहीं चाहिए। ज़रूरत होने पर लगभग 547 MB एक बार डाउनलोड होगा। वाई-फ़ाई इस्तेमाल करें।","AI runs on the phone without an API key. If the system AI is unavailable, a one-time ~547 MB model download is needed. Use Wi-Fi, allow storage and SDK usage metrics."))
+            .setPositiveButton(l("సిద్ధం చేయండి","तैयार करें","Prepare"),(d,w)->{
+                DefaultAssistant.prepare(getApplicationContext(),result->ui.post(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    if(state!=null)state.setText(assistantState());
+                    if(foreground&&!settings&&page.equals("home")&&!speaking&&!listening)feedback(result==100?l("AI సిద్ధం. మీ ప్రశ్న అడగండి.","AI तैयार है। सवाल पूछिए।","AI is ready. Ask your question."):l("AI సిద్ధం కాలేదు. వైఫై, ఫోన్ స్టోరేజ్ చూసి మళ్లీ ప్రయత్నించండి.","AI तैयार नहीं हुई। वाई-फ़ाई और जगह देखकर फिर कोशिश करें।","AI setup failed. Check Wi-Fi and phone storage, then retry."));
+                }));
+                if(state!=null)state.setText(assistantState());
+                else feedback(l("AI సిద్ధం అవుతోంది. ఫోన్ పనులు చేయొచ్చు.","AI तैयार हो रही है। फ़ोन के काम कर सकते हैं।","Preparing AI. Phone commands still work."));
+            })
+            .setNegativeButton(l("తర్వాత","बाद में","Later"),(d,w)->{if(!settings)home(false);}).setOnCancelListener(d->{if(!settings)home(false);}).show();
     }
     private void showConversationAnswer(String question,String answer,String engine){
         String cleaned=ConversationRules.clean(answer);if(cleaned.isEmpty())return;
@@ -1474,7 +1509,7 @@ public final class MainActivity extends Activity {
     private void releasePlayer(){if(player!=null){try{player.release();}catch(Exception ignored){}player=null;}}
 
     private LinearLayout settingsLayout(String title){
-        inSettingsDetail=true;ScrollView scroller=new ScrollView(this);scroller.setFillViewport(true);scroller.setBackgroundColor(palette.settings);
+        inSettingsDetail=true;ScrollView scroller=new ScrollView(this);scroller.setFillViewport(true);scroller.setBackground(new FloralWallpaper(palette,true));
         LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);list.setPadding(dp(20),dp(18),dp(20),dp(25));
         scroller.addView(list);setContentView(scroller);
         systemChrome(palette.lightChrome?palette.settings:palette.home,palette.lightChrome);
@@ -1484,7 +1519,7 @@ public final class MainActivity extends Activity {
     private EditText field(LinearLayout list,String label,String value,int type){
         TextView title=text(label,15,GREEN,true);title.setGravity(Gravity.START);add(list,title,-2);
         EditText input=new EditText(this);input.setText(value);input.setTextSize(18);input.setTextColor(palette.ink);input.setSingleLine(true);
-        input.setInputType(type);input.setPadding(dp(12),dp(12),dp(12),dp(12));input.setBackground(round(palette.field,10));add(list,input,-2);
+        input.setInputType(type);input.setPadding(dp(12),dp(12),dp(12),dp(12));input.setBackground(glass(palette.field,16,false));add(list,input,-2);
         return input;
     }
     private void section(LinearLayout list,String label){
@@ -1551,7 +1586,7 @@ public final class MainActivity extends Activity {
             String category=e.optString("category");
             if(messages&&!category.equals("messages")&&!category.equals("safety"))continue;
             count++;
-            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(14),dp(8),dp(14),dp(8));card.setBackground(round(palette.card,16));
+            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(14),dp(8),dp(14),dp(8));card.setBackground(glass(palette.card,22,false));
             TextView title=text(historyEvent(e.optString("event"))+" · "+historyLabel(e.optString("label")),17,GREEN,true);title.setGravity(Gravity.START);add(card,title,-2);
             TextView date=text(new SimpleDateFormat("d MMM · h:mm a",Locale.forLanguageTag(data.locale())).format(new Date(e.optLong("time"))),13,GREEN,false);date.setGravity(Gravity.START);add(card,date,-2);add(list,card,-2);
         }
@@ -1638,7 +1673,7 @@ public final class MainActivity extends Activity {
         }));dialog.show();
     }
     private LinearLayout card(LinearLayout parent){
-        LinearLayout p=new LinearLayout(this);p.setOrientation(LinearLayout.VERTICAL);p.setPadding(dp(14),dp(9),dp(14),dp(10));p.setBackground(round(palette.card,15));add(parent,p,-2);return p;
+        LinearLayout p=new LinearLayout(this);p.setOrientation(LinearLayout.VERTICAL);p.setPadding(dp(17),dp(12),dp(17),dp(14));p.setBackground(glass(palette.card,23,false));p.setElevation(dp(1));add(parent,p,-2);return p;
     }
     private Spinner spinner(List<String> labels){
         Spinner sp=new Spinner(this);sp.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));return sp;
@@ -1722,8 +1757,8 @@ public final class MainActivity extends Activity {
     // navigating so unsaved edits are not discarded between categories.
     private LinearLayout makeSettingsPanel(LinearLayout parent,String icon,String title,String subtitle){
         LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(74));row.setPadding(dp(10),dp(10),dp(12),dp(10));row.setBackground(round(palette.card,16));
-        TextView glyph=text(icon,24,GREEN,true);glyph.setTextColor(palette.accentInk);glyph.setBackground(round(palette.accent,13));row.addView(glyph,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        row.setMinimumHeight(dp(82));row.setPadding(dp(13),dp(12),dp(13),dp(12));row.setBackground(glass(palette.card,23,false));row.setElevation(dp(2));
+        TextView glyph=text(icon,24,GREEN,true);glyph.setTextColor(palette.accentInk);glyph.setBackground(glass(palette.accent,16,true));row.addView(glyph,new LinearLayout.LayoutParams(dp(48),dp(48)));
         LinearLayout labels=new LinearLayout(this);labels.setOrientation(LinearLayout.VERTICAL);labels.setPadding(dp(9),0,dp(5),0);
         TextView headline=text(title,19,GREEN,true);headline.setGravity(Gravity.START);headline.setPadding(0,0,0,0);labels.addView(headline,new LinearLayout.LayoutParams(-1,-2));
         TextView sub=text(subtitle,14,GREEN,false);sub.setGravity(Gravity.START);sub.setPadding(0,dp(3),0,0);labels.addView(sub,new LinearLayout.LayoutParams(-1,-2));
@@ -1748,14 +1783,14 @@ public final class MainActivity extends Activity {
     private void showSettings(){
         if(recorder!=null)finishRecording(true);
         serviceGeneration++;cancelRecordStart();cancelRecognition();stopSpeech();releasePlayer();settings=true;
-        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setBackgroundColor(palette.settings);
+        LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setBackground(new FloralWallpaper(palette,true));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);list.setPadding(dp(18),dp(12),dp(18),dp(15));scroll.addView(list);
         shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout footer=new LinearLayout(this);footer.setOrientation(LinearLayout.VERTICAL);footer.setPadding(dp(18),dp(6),dp(18),dp(8));footer.setBackgroundColor(palette.footer);shell.addView(footer,new LinearLayout.LayoutParams(-1,-2));setContentView(shell);
+        LinearLayout footer=new LinearLayout(this);footer.setOrientation(LinearLayout.VERTICAL);footer.setPadding(dp(18),dp(6),dp(18),dp(8));footer.setBackground(glass(palette.footer,24,false));footer.setElevation(dp(6));shell.addView(footer,new LinearLayout.LayoutParams(-1,-2));setContentView(shell);
         systemChrome(palette.lightChrome?palette.settings:palette.home,palette.lightChrome);
         settingsShellView=shell;settingsScroll=scroll;settingsPanels.clear();settingsActivePanel=null;inSettingsDetail=false;
         settingsDashboard=new LinearLayout(this);settingsDashboard.setOrientation(LinearLayout.VERTICAL);settingsDashboard.setFocusableInTouchMode(true);add(list,settingsDashboard,-2);
-        add(settingsDashboard,text(l("సెట్టింగ్స్","सेटिंग्स","Settings"),29,GREEN,true),-2);
+        add(settingsDashboard,text(l("సెట్టింగ్స్","सेटिंग्स","Settings"),32,GREEN,true),-2);
         TextView intro=text(l("ఏది మార్చాలో ఎంచుకోండి.","जो बदलना है, चुनिए।","Choose what you want to change."),16,GREEN,false);add(settingsDashboard,intro,-2);
         LinearLayout profile=makeSettingsPanel(list,"◉",l("నా వివరాలు, రూపం","मेरी जानकारी, रूप","Personal & appearance"),l("పేరు, భాష, రంగులు","नाम, भाषा, रंग","Name, language, theme"));
         LinearLayout basic=card(profile);EditText elder=field(basic,l("హోమ్‌లో పేరు","होम पर नाम","Home name"),data.elder(),android.text.InputType.TYPE_CLASS_TEXT);
@@ -1763,7 +1798,7 @@ public final class MainActivity extends Activity {
         Spinner language=spinner(Arrays.asList("తెలుగు","हिन्दी","English"));language.setSelection(data.language().equals("te")?0:data.language().equals("hi")?1:2);add(basic,language,52);
         add(basic,text(l("భాష మార్చాక కింద సేవ్ నొక్కండి.","भाषा बदलकर नीचे सेव करें।","Select a language, then tap Save."),13,GREEN,false),-2);
         section(basic,l("థీమ్","थीम","Theme"));
-        Spinner theme=spinner(Arrays.asList(l("డిఫాల్ట్ · ఆకుపచ్చ","डिफ़ॉल्ट · हरा","Default · original green"),l("లైట్","लाइट","Light"),l("డార్క్","डार्क","Dark")));
+        Spinner theme=spinner(Arrays.asList(l("డిఫాల్ట్ · పచ్చ, బంగారు","डिफ़ॉल्ट · हरा, सुनहरा","Default · jade & gold"),l("లైట్","लाइट","Light"),l("డార్క్","डार्क","Dark")));
         theme.setSelection(Math.max(0,Arrays.asList(ThemePalette.OPTIONS).indexOf(data.theme())));add(basic,theme,52);
         add(basic,text(l("మార్పులు కింద సేవ్ చేయండి.","बदलाव नीचे सेव करें।","Save below to apply changes."),13,GREEN,false),-2);
         LinearLayout family=makeSettingsPanel(list,"♟",l("కుటుంబ సభ్యులు","परिवार के सदस्य","Family members"),l("ముద్దుపేర్లు, ఫోన్ నంబర్లు","घर के नाम, फ़ोन नंबर","Nicknames and phone numbers"));
@@ -1786,26 +1821,13 @@ public final class MainActivity extends Activity {
         actionButton(music,l("పాట ప్లే చేయడానికి అనుమతి","गाना चलाने की अनुमति","Allow media controls"),this::requestNotificationAccess,GOLD);
         add(music,text(l("కావాల్సిన వీడియో లింక్ ఒక్కసారి సేవ్ చేస్తే, ఆ పేరు చెప్పగానే నేరుగా తెరుస్తుంది.","वीडियो का लिंक एक बार सेव करें। नाम बोलने पर सीधे खुलेगा।","Save a video link once to open the exact video by its spoken title."),14,GREEN,false),-2);
         LinearLayout videos=new LinearLayout(this);videos.setOrientation(LinearLayout.VERTICAL);add(music,videos,-2);drawFavorites(videos);
-        LinearLayout ai=makeSettingsPanel(list,"✿",l("సమాధానాలు, వీడియో ప్లే","जवाब, वीडियो चलाना","AI answers & direct video"),l("ఉచిత AI, యూట్యూబ్","मुफ़्त AI, यूट्यूब","Free AI and YouTube setup"));
-        add(ai,text(l("ఫోన్‌లో Gemini Nano ఉంటే ఉచితంగా సమాధానాలు వస్తాయి. లేకుంటే ఉచిత Gemini API కీ వాడొచ్చు.","फ़ोन में Gemini Nano हो तो मुफ़्त जवाब मिलेंगे। नहीं तो मुफ़्त Gemini API की इस्तेमाल करें।","Gemini Nano answers locally on supported phones. Other phones can use a free-tier Gemini API key."),15,GREEN,false),-2);
-        TextView nanoState=text(l("ఫోన్ AI సిద్ధం చేయండి","फ़ोन AI तैयार करें","Check or prepare phone AI"),15,GREEN,true);add(ai,nanoState,-2);
-        actionButton(ai,l("ఫోన్ AI సిద్ధం చేయండి","फ़ोन AI तैयार करें","Check / prepare free on-device AI"),()->{
-            nanoState.setText(l("చూస్తున్నా…","जाँच रही हूँ…","Checking…"));
-            serviceWorker.execute(()->LocalNano.prepare(state->ui.post(()->{
-                if(!settings||isFinishing())return;
-                String message=state==3?l("ఫోన్ AI సిద్ధం.","फ़ोन AI तैयार है।","Gemini Nano is ready."):
-                    state==2?l("AI డౌన్‌లోడ్ అవుతోంది.","AI डाउनलोड हो रहा है।","On-device AI downloading."):
-                    l("ఈ ఫోన్లో Nano అందుబాటులో లేదు.","इस फ़ोन में Nano उपलब्ध नहीं है।","Gemini Nano unavailable on this phone.");
-                nanoState.setText(message);
-            })));
-        },GOLD);
-        Switch cloudAnswers=toggle(ai,l("ఉచిత ఆన్‌లైన్ AI అనుమతించు","मुफ़्त ऑनलाइन AI की अनुमति दें","Allow free-tier online AI"),data.flag("conversation_cloud",false));
-        add(ai,text(l("ప్రశ్న మాత్రమే Geminiకి వెళ్తుంది. వ్యక్తిగత వివరాలు చెప్పకండి. ఉచిత కీ వాడండి.","सिर्फ़ सवाल Gemini को जाएगा। निजी जानकारी न बोलें। मुफ़्त की इस्तेमाल करें।","Only spoken questions and recent conversation go to Gemini; avoid private details. Use an unbilled free-tier key."),14,GREEN,false),-2);
-        Spinner conversationModel=spinner(Arrays.asList("Gemini 2.5 Flash-Lite","Gemini 3.1 Flash-Lite"));conversationModel.setSelection(Math.max(0,Arrays.asList(CloudAnswer.MODELS).indexOf(data.get("conversation_model",CloudAnswer.MODELS[0]))));add(ai,conversationModel,52);
-        EditText geminiKey=field(ai,l("Gemini API కీ","Gemini API की","Gemini API key"),"",android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        geminiKey.setHint(secrets.get("gemini").isEmpty()?l("ఉచిత కీ ఇక్కడ పెట్టండి","मुफ़्त की यहाँ डालें","Enter free-tier key"):l("కీ సేవ్ అయింది","की सेव है","Key saved · enter to replace"));
-        actionButton(ai,l("Gemini ఉచిత కీ పొందండి","Gemini मुफ़्त की लें","Get a free Gemini key"),()->openSetupLink("https://aistudio.google.com/app/apikey"),GREEN);
-        actionButton(ai,l("Gemini కీ తీసేయండి","Gemini की हटाएँ","Remove Gemini key"),()->{secrets.remove("gemini");geminiKey.setText("");cloudAnswers.setChecked(false);data.setFlag("conversation_cloud",false);geminiKey.setHint(l("కీ లేదు","की नहीं है","No key"));},GREEN);
+        LinearLayout ai=makeSettingsPanel(list,"✦",l("సన్నిధి AI & వీడియోలు","सन्निधि AI और वीडियो","AI companion & videos"),l("ఫోన్‌లో ఉచిత AI, వీడియోలు","फ़ोन में मुफ़्त AI, वीडियो","Free on-device AI and video playback"));
+        LinearLayout modelCard=card(ai);
+        section(modelCard,l("సన్నిధితో మాట్లాడండి","सन्निधि से बात करें","Talk to Sannidhi"));
+        add(modelCard,text(l("మీకు ఏ భాషలో సులభమో ఆ భాషలో చెప్పండి. AI ఆటోమేటిక్‌గా పనిచేస్తుంది. API కీ అవసరం లేదు.","जिस भाषा में आसानी हो, बोलिए। AI अपने आप काम करेगी। API की नहीं चाहिए।","Speak naturally in your preferred language. The default AI is selected automatically; no API key or model choice."),16,GREEN,false),-2);
+        TextView nanoState=text(assistantState(),16,GREEN,true);add(modelCard,nanoState,-2);
+        actionButton(modelCard,l("ఉచిత AI సిద్ధం చేయండి","मुफ़्त AI तैयार करें","Prepare free AI"),()->offerDefaultAssistant(nanoState),GOLD);
+        Runnable refreshState=new Runnable(){public void run(){if(!isFinishing()&&!isDestroyed()&&settings&&nanoState.isAttachedToWindow()){nanoState.setText(assistantState());ui.postDelayed(this,1500);}}};ui.postDelayed(refreshState,1500);
         section(ai,l("యూట్యూబ్ వీడియో ప్లే","यूट्यूब वीडियो चलाना","Direct YouTube playback"));
         Switch youtubeDefault=toggle(ai,l("పాటలు పెట్టు అంటే కొత్త యూట్యూబ్ పాట","गाने चलाओ तो नया यूट्यूब गाना","Play songs → fresh YouTube music"),data.flag("youtube_default_play",true));
         add(ai,text(l("కొన్ని ప్రసిద్ధ వీడియోలు కీ లేకుండానే నేరుగా తెరుచుకుంటాయి. కొత్త వీడియోలకు YouTube Data API కీ పెట్టండి.","कुछ लोकप्रिय वीडियो बिना की सीधे खुलेंगे। नए वीडियो के लिए YouTube Data API की डालें।","Verified popular videos work without a key. Enable a YouTube Data API key for new titles and like-based ranking."),14,GREEN,false),-2);
@@ -1874,11 +1896,9 @@ public final class MainActivity extends Activity {
                 if(!phone.isEmpty()&&!phone.replaceAll("[^+0-9]","").matches("\\+?[0-9]{7,15}")){showSettingsPanel(family);m.phone.setError(l("సరైన నంబర్ ఇవ్వండి","सही नंबर दें","Enter a valid number"));m.phone.requestFocus();return;}
                 values.put("name_"+m.id,nickname);values.put("phone_"+m.id,phone);values.put("alias_"+m.id,data.get("alias_"+m.id,""));savedIds.add(m.id);
             }
-            String g=geminiKey.getText().toString().trim(),y=youtubeKey.getText().toString().trim();
-            if(!secrets.put("gemini",g)||!secrets.put("youtube",y)){showSettingsPanel(ai);toast(l("కీ సేవ్ కాలేదు.","की सेव नहीं हुई।","API key could not be saved securely."));return;}
-            if(cloudAnswers.isChecked()&&secrets.get("gemini").isEmpty()){showSettingsPanel(ai);geminiKey.setError(l("ఉచిత కీ ఇవ్వండి","मुफ़्त की डालें","Enter a free-tier Gemini key"));geminiKey.requestFocus();return;}
-            values.put("conversation_model",CloudAnswer.MODELS[conversationModel.getSelectedItemPosition()]);
-            flags.put("conversation_cloud",cloudAnswers.isChecked());flags.put("youtube_default_play",youtubeDefault.isChecked());
+            String y=youtubeKey.getText().toString().trim();
+            if(!secrets.put("youtube",y)){showSettingsPanel(ai);toast(l("కీ సేవ్ కాలేదు.","की सेव नहीं हुई।","API key could not be saved securely."));return;}
+            flags.put("conversation_cloud",false);flags.put("youtube_default_play",youtubeDefault.isChecked());
             flags.put("flow_input",false);flags.put("interrupt_voice",interruptVoice.isChecked());flags.put("offline",offline.isChecked());flags.put("system_voice",false);flags.put("guardian_enabled",guardian.isChecked());
             if(!data.saveSettings(values,flags,savedIds)){toast(l("సేవ్ కాలేదు.","सेव नहीं हुआ।","Could not save."));return;}
             ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(elder.getWindowToken(),0);

@@ -497,3 +497,48 @@ is required once: the command opens the appropriate permission screen and
 retries after returning to Sannidhi. The check runs on an independent worker
 with a bounded wait for the notification service to connect. Scam-message
 screening remains a separate command and all v2.4 features are preserved.
+
+## Version 2.5 — natural voice and premium design
+
+Version 2.5 is a native Android upgrade; previous v2.4.1 is preserved in
+Git history. The existing voice recognition/TTS configuration, contacts,
+nicknames, calling, notifications, guardian, music/video, camera, alarms,
+recordings, routines and family settings remain. The launcher and settings
+now use a jade/ivory/dark gradient wallpaper, restrained Indian lotus
+ornament, and translucent high-contrast surfaces.
+
+### Default AI (no key)
+No LLM key or model selector is required. The app first checks the device
+for Gemini Nano. On other compatible phones, it offers a one-time download
+of the fixed Apache-2.0 Qwen2.5-0.5B-Instruct MediaPipe model (~547 MB).
+In Settings > AI companion & videos, tap Prepare free AI once; the first
+AI request can also offer setup. Wi-Fi and sufficient RAM/storage are
+recommended. The model bundle is downloaded over HTTPS and verified
+against the published SHA-256 before installation. Inference is local,
+with no conversation sent to an AI API. MediaPipe SDK may collect usage
+metrics. Android speech recognition and third-party apps retain their own
+network behavior. Model source:
+https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct
+
+Supported commands still use the immediate local router, including calls
+without a yes/no confirmation. For an unfamiliar phrasing the default
+AI can interpret intent and answer normal questions. Model outputs are
+validated against a finite set of supported Android actions and known
+installed apps; titles and times must come from the transcript. The model
+cannot invent contact numbers, send messages, or execute arbitrary code.
+Not every conceivable phone operation is exposed by Android or third-party
+apps; failed or genuinely ambiguous recognition remains safe. Small local
+models may misunderstand complex or regional questions. AI model
+loading/inference depends on hardware and is not guaranteed on all
+phones; ordinary command routing works without the download.
+
+YouTube Data API remains **optional and separate from AI**. It enables
+official search by arbitrary spoken title and video statistics for
+ranking; without it, saved/verified direct video links still work,
+and unknown videos use the existing search fallback. YouTube controls
+whether playback actually starts. The key is stored locally, not in
+this repository. There are no secrets required for building/installing.
+
+Run the CI JVM tests including IntentInterpreterSelfTest, then assemble
+and verify the debug APK. Model setup and on-device recognition/playback
+still require testing on actual Android hardware.

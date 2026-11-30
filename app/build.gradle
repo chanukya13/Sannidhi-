@@ -7,8 +7,8 @@ android {
         applicationId 'org.sannidhi.nativeapp'
         minSdk 26
         targetSdk 34
-        versionCode 16
-        versionName '2.4.1-native-test'
+        versionCode 17
+        versionName '2.5-native-test'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -17,4 +17,4 @@ android {
     buildTypes { debug { debuggable true } }
 }
 
-dependencies { implementation("com.google.mlkit:genai-prompt:1.0.0-beta4") }
+dependencies { implementation("com.google.mlkit:genai-prompt:1.0.0-beta4"); implementation("com.google.mediapipe:tasks-genai:0.10.32") }

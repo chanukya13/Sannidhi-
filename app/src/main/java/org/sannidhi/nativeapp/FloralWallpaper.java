@@ -2,33 +2,34 @@ package org.sannidhi.nativeapp;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
 
-/** Traditional lotus/rangoli inspired border. The central reading region
- * remains uncluttered and the original palette contrast is unchanged. */
+/** Refined jade and ivory silk-inspired wallpaper. Restrained lotus and
+ * engraved gold arcs live at the edges, away from large readable text. */
 final class FloralWallpaper extends Drawable {
-    private final ThemePalette palette;private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-    FloralWallpaper(ThemePalette palette){this.palette=palette;}
-    private void rosette(Canvas canvas,float x,float y,float r,int ink,int alpha){
-        canvas.save();canvas.translate(x,y);
-        paint.setColor(ink);paint.setAlpha(alpha);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1,r*.025f));
-        for(int i=0;i<8;i++){canvas.save();canvas.rotate(i*45f);RectF petal=new RectF(-r*.22f,-r,-r*-.22f,-r*.08f);canvas.drawOval(petal,paint);canvas.restore();}
-        paint.setStyle(Paint.Style.FILL);canvas.drawCircle(0,0,r*.12f,paint);paint.setStyle(Paint.Style.STROKE);canvas.drawCircle(0,0,r*.28f,paint);canvas.restore();
+    private final ThemePalette palette;private final boolean settings;private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+    FloralWallpaper(ThemePalette palette){this(palette,false);}
+    FloralWallpaper(ThemePalette palette,boolean settings){this.palette=palette;this.settings=settings;}
+    private int blend(int a,int b,float f){return Color.rgb((int)(Color.red(a)*(1-f)+Color.red(b)*f),(int)(Color.green(a)*(1-f)+Color.green(b)*f),(int)(Color.blue(a)*(1-f)+Color.blue(b)*f));}
+    private void lotus(Canvas c,float x,float y,float r,int ink,int opacity,int rotation){
+        c.save();c.translate(x,y);c.rotate(rotation);p.setColor(ink);p.setAlpha(opacity);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1,r*.012f));
+        for(int i=0;i<12;i++){c.save();c.rotate(i*30f);Path petal=new Path();petal.moveTo(0,0);petal.cubicTo(-r*.35f,-r*.38f,-r*.29f,-r*.79f,0,-r);petal.cubicTo(r*.29f,-r*.79f,r*.35f,-r*.38f,0,0);c.drawPath(petal,p);c.restore();}
+        c.drawCircle(0,0,r*.42f,p);c.drawCircle(0,0,r*.91f,p);c.drawCircle(0,0,r*1.1f,p);
+        p.setStyle(Paint.Style.FILL);for(int i=0;i<36;i++){double a=i*Math.PI/18;c.drawCircle((float)Math.cos(a)*r*1.18f,(float)Math.sin(a)*r*1.18f,Math.max(1,r*.012f),p);}
+        c.restore();
     }
-    private void vine(Canvas canvas,float x,float start,float end,float radius,int ink,int alpha,int direction){
-        paint.setColor(ink);paint.setAlpha(alpha);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1,radius*.07f));
-        Path p=new Path();p.moveTo(x,start);for(float y=start;y<end-radius*2;y+=radius*2){p.quadTo(x+direction*radius*.7f,y+radius*.5f,x,y+radius);p.quadTo(x-direction*radius*.7f,y+radius*1.5f,x,y+radius*2);}canvas.drawPath(p,paint);
-        for(float y=start+radius;y<end-radius;y+=radius*2.6f){rosette(canvas,x+direction*radius*.45f,y,radius*.52f,ink,alpha+4);}
-    }
-    @Override public void draw(Canvas canvas){
-        Rect b=getBounds();canvas.drawColor(palette.home);float w=b.width(),h=b.height();if(w<=0||h<=0)return;
-        canvas.save();canvas.translate(b.left,b.top);
-        int ink=palette.homeAccent;int alpha=palette.id.equals("light")?30:37;
-        float s=Math.min(w,h),corner=s*.165f;
-        rosette(canvas,w*.05f,h*.07f,corner,ink,alpha);rosette(canvas,w*.95f,h*.07f,corner,ink,alpha);
-        rosette(canvas,w*.04f,h*.93f,corner*1.12f,ink,alpha);rosette(canvas,w*.96f,h*.93f,corner*1.12f,ink,alpha);
-        vine(canvas,w*.028f,h*.19f,h*.82f,s*.057f,ink,alpha-7,1);
-        vine(canvas,w*.972f,h*.19f,h*.82f,s*.057f,ink,alpha-7,-1);
-        for(int i=1;i<6;i++){rosette(canvas,w*i/6f,h*.98f,s*.047f,ink,alpha);}
-        canvas.restore();paint.setAlpha(255);
+    @Override public void draw(Canvas c){
+        Rect b=getBounds();float w=b.width(),h=b.height();if(w<=0||h<=0)return;
+        int base=settings?palette.settings:palette.home;boolean light=ThemePalette.luminance(base)>.4;
+        int jade=light?0xffe8d8b6:0xff245d4a,depth=light?0xffd6e8d9:0xff071e1b;
+        c.save();c.translate(b.left,b.top);
+        p.setStyle(Paint.Style.FILL);p.setAlpha(255);
+        p.setShader(new LinearGradient(0,0,w,h,new int[]{blend(base,jade,.26f),base,blend(base,depth,.27f)},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);
+        p.setShader(new RadialGradient(w*.54f,h*.25f,Math.max(w,h)*.57f,new int[]{light?0x22fff5d6:0x222f9a78,0x00000000},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);
+        float s=Math.min(w,h),r=s*.36f;int ink=light?0xff9b7136:0xffe9c883;
+        lotus(c,-r*.21f,h*.11f,r,ink,light?31:42,15);
+        lotus(c,w+r*.15f,h*.87f,r*1.35f,ink,light?34:45,0);
+        p.setStyle(Paint.Style.STROKE);p.setColor(ink);p.setAlpha(light?26:34);p.setStrokeWidth(Math.max(1,s*.002f));
+        for(int i=0;i<4;i++){float gap=i*s*.023f;c.drawRoundRect(new RectF(s*.018f+gap,s*.018f+gap,w-s*.018f-gap,h-s*.018f-gap),s*.12f,s*.12f,p);}
+        p.setAlpha(255);c.restore();
     }
     @Override public void setAlpha(int alpha){}
     @Override public void setColorFilter(ColorFilter filter){}
