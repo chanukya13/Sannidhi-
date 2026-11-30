@@ -62,11 +62,11 @@ jobs:
         run: |
           "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Sannidhi-v2.5-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Sannidhi-v2.5.1-debug.apk
       - name: Upload APK for phone testing
         uses: actions/upload-artifact@v4
         with:
-          name: Sannidhi-v2.5-native-test-apk
-          path: dist/Sannidhi-v2.5-debug.apk
+          name: Sannidhi-v2.5.1-native-test-apk
+          path: dist/Sannidhi-v2.5.1-debug.apk
           if-no-files-found: error
           retention-days: 30

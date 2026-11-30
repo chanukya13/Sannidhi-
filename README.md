@@ -542,3 +542,5 @@ this repository. There are no secrets required for building/installing.
 Run the CI JVM tests including IntentInterpreterSelfTest, then assemble
 and verify the debug APK. Model setup and on-device recognition/playback
 still require testing on actual Android hardware.
+
+Version 2.5.1 adds recovery when Android AICore is already downloading or its provisioning callback stalls; the approved local-model fallback is used if necessary.

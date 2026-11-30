@@ -16,9 +16,10 @@ final class DefaultAssistant {
     private static final String MODEL_URL="https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task";
     private static final String SHA256="e608953f169aeb1bd7b9155fec2559825e08453fc209b84eda3a781ed0452fd2";
     private static final long MAX_BYTES=560_000_000L, MIN_BYTES=530_000_000L;
-    private static final ExecutorService DOWNLOAD=Executors.newSingleThreadExecutor();
+    private static final ScheduledExecutorService DOWNLOAD=Executors.newSingleThreadScheduledExecutor();
     private static volatile int nano=-1, progress=-1;
     private static volatile boolean installing=false,failed=false;
+    private static volatile int setupAttempt=0;
     private static final java.util.concurrent.atomic.AtomicBoolean busy=new java.util.concurrent.atomic.AtomicBoolean();
     private static LlmInference engine;
     private static File file(Context c){return new File(c.getFilesDir(),"sannidhi-qwen25-05b.task");}
@@ -31,26 +32,37 @@ final class DefaultAssistant {
     static String name(Context c){return nano==FeatureStatus.AVAILABLE?"Gemini Nano":file(c).length()>=MIN_BYTES?"Qwen 2.5 · 0.5B":"On-device AI";}
     static synchronized void prepare(Context c,Consumer<Integer> callback){
         if(installing)return;
-        installing=true;failed=false;progress=0;
+        installing=true;failed=false;progress=0;final int attempt=++setupAttempt;
         Context app=c.getApplicationContext();
         DOWNLOAD.execute(()->{
             try{
                 probe();
                 if(nano==FeatureStatus.AVAILABLE){finish(true,callback);return;}
                 if(nano==FeatureStatus.DOWNLOADABLE||nano==FeatureStatus.DOWNLOADING){
-                    // AICore manages the system model and its own download.
-                    LocalNano.prepare(state->{
-                        nano=state;
-                        if(state==FeatureStatus.AVAILABLE)finish(true,callback);
-                        else if(state!=FeatureStatus.DOWNLOADING)DOWNLOAD.execute(()->download(app,callback));
+                    // AICore owns its model. Poll as well as listening for
+                    // completion: a pre-existing download may have no callback.
+                    if(nano==FeatureStatus.DOWNLOADABLE)LocalNano.prepare(state->{
+                        if(attempt==setupAttempt&&installing)nano=state;
                     });
-                    // If AICore never returns, permit another attempt.
-                    return;
+                    pollNano(app,callback,attempt,0);return;
                 }
                 if(file(app).length()>=MIN_BYTES){finish(true,callback);return;}
                 download(app,callback);
             }catch(Throwable e){finish(false,callback);}
         });
+    }
+    private static void pollNano(Context app,Consumer<Integer> callback,int attempt,int checks){
+        if(!installing||setupAttempt!=attempt)return;
+        nano=LocalNano.status();
+        if(nano==FeatureStatus.AVAILABLE){finish(true,callback);return;}
+        if(nano==FeatureStatus.UNAVAILABLE||checks>=60||(checks>=3&&nano==FeatureStatus.DOWNLOADABLE)){
+            // If system provisioning stalls, use the same keyless fallback
+            // that the user approved rather than leaving setup stuck.
+            if(file(app).length()>=MIN_BYTES)finish(true,callback);else download(app,callback);
+            return;
+        }
+        progress=Math.min(95,checks);
+        DOWNLOAD.schedule(()->pollNano(app,callback,attempt,checks+1),10,TimeUnit.SECONDS);
     }
     private static void finish(boolean ok,Consumer<Integer> callback){
         failed=!ok;progress=ok?100:-1;installing=false;
@@ -96,8 +108,8 @@ final class DefaultAssistant {
                     .setModelPath(file(context).getAbsolutePath()).setMaxTokens(1280).build();
                 engine=LlmInference.createFromOptions(context.getApplicationContext(),options);
             }
-            // This instruction-tuned model uses the Qwen ChatML format.
-            return ConversationRules.clean(engine.generateResponse("<|im_start|>user\n"+prompt+"<|im_end|>\n<|im_start|>assistant\n").replace("<|im_end|>","").replace("<|endoftext|>",""));
+            // The task bundle contains the tokenizer and chat template.
+            return ConversationRules.clean(engine.generateResponse(prompt).replace("<|im_end|>","").replace("<|endoftext|>",""));
         }catch(Throwable e){
             try{if(engine!=null)engine.close();}catch(Throwable ignored){}
             engine=null;failed=true;return "";
