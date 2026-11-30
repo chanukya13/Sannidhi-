@@ -1,0 +1,14 @@
+# Round 2 reviewer entry point: open http://localhost:3000.
+# The native Android app remains at the repository root.
+services:
+  sannidhi:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      OPENAI_MODEL: "${OPENAI_MODEL:-gpt-4o-mini}"
+    restart: unless-stopped

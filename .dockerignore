@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!review-web/
+!review-web/package.json
+!review-web/server.js
+!review-web/cloud.js
+!review-web/dist/
+!review-web/dist/**

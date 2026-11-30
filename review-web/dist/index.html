@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#162e29">
+<title>Sannidhi — a voice that feels like home</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="workspace">
+  <header class="brandbar">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">✳</span><div><b>Sannidhi<span class="brand-period">.</span></b><small>VOICE-FIRST SENIOR LAUNCHER</small></div></div>
+    <div class="brand-right"><span class="status-dot"></span> Key-free reviewer prototype <span class="divider"></span> Round 2</div>
+  </header>
+  <nav class="mobile-tools" aria-label="Demo navigation"><button class="primary small" id="mobile-mic">Enable mic</button><a href="#controls">Test controls</a><a href="/caregiver.html">Caregiver</a></nav>
+  <main class="stage">
+    <section id="launcher" class="launcher-wrap" aria-label="Senior launcher preview">
+      <div class="stage-heading"><span class="eyebrow">THE ELDER EXPERIENCE</span><span class="device-tag">BROWSER REVIEW MODE</span></div>
+      <div id="review-mobile-slot"></div>
+      <div id="language-review" class="language-review" aria-label="Language and voice preview">
+        <div class="language-review-heading"><b>Try the regional voice</b><span>Demo controls</span></div>
+        <div class="language-options" role="group" aria-label="Elder language">
+          <button type="button" class="lang-option" data-language="te" lang="te" aria-pressed="true">తెలుగు</button>
+          <button type="button" class="lang-option" data-language="hi" lang="hi" aria-pressed="false">हिन्दी</button>
+          <button type="button" class="lang-option" data-language="en" aria-pressed="false">English</button>
+        </div>
+        <div class="voice-review-row"><label class="sr-only" for="regional-voice">Regional speaking voice</label><select id="regional-voice" aria-label="Regional speaking voice"><option value="">Auto · regional voice</option></select><button id="listen-preview" class="primary small" type="button">▶ Hear voice</button></div>
+        <p id="regional-voice-status" class="regional-voice-status" role="status">Looking for a regional voice on this device…</p>
+      </div>
+      <div id="phone" class="phone">
+        <div class="phone-top"><span id="top-time">--:--</span><span class="status-icons">●●● <span id="battery" title="Browser battery reading when available; otherwise a sample value">86%</span> <span class="battery-icon"></span></span></div>
+        <button id="hidden-settings" class="phone-brand" aria-label="Hold for three seconds to open caregiver settings">✳ <span>Sannidhi</span><small>సన్నిధి</small></button>
+        <div id="elder-screen" class="elder-screen" aria-live="polite">
+          <div id="screen-label" class="screen-label" hidden></div>
+          <div id="clock-block" class="clock-block">
+            <div id="clock" class="clock">--:--</div><div id="date" class="date"></div>
+          </div>
+          <div id="portrait" class="portrait" hidden></div>
+          <div id="choice-list" class="choice-list" hidden></div>
+          <div id="alert-shield" class="alert-shield" hidden>!</div>
+          <div id="record-indicator" class="record-indicator" hidden><span></span><strong id="record-clock">00:00</strong></div>
+          <h1 id="headline">నమస్కారం</h1>
+          <p id="detail" class="elder-detail"></p>
+          <div id="voice-cues" class="voice-cues"></div>
+          <div id="orb" class="orb" role="img" aria-label="Voice state"><div class="orb-inner"><svg viewBox="0 0 24 24" width="50" height="50" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="8" y="2" width="8" height="13" rx="4"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></div></div>
+          <p id="orb-label" class="orb-label"></p>
+          <p id="transcript-live" class="transcript-live" aria-live="polite"></p>
+        </div>
+        <footer class="phone-footer"><span class="tiny-shield">◈</span> <span id="footer-text">మీ కుటుంబం, మీకు దగ్గరగా.</span></footer>
+        <div class="gesture-bar"></div>
+      </div>
+      <p class="stage-caption">Voice-first senior interface. Calls in this browser are simulated.</p>
+    </section>
+    <aside id="controls" class="tester" aria-label="Prototype operator controls">
+      <div class="section-kicker"><span class="small-line"></span> REVIEW CONTROL ROOM</div>
+      <h2>Make the moment<br>feel real.</h2>
+      <p class="muted lead">Try the working browser companion with sample data and no API keys. Native Android actions (real calls, contact lookup, alarms, notifications and on-device AI) are available in the installed APK, not this browser.</p>
+      <div id="review-desktop-slot"></div>
+      <div class="panel voice-panel">
+        <div class="panel-heading"><span class="step-num">01</span><div><h3>Voice input</h3><p id="voice-status">Microphone not enabled</p></div><button id="mic-toggle" class="primary small">Enable mic</button></div>
+        <div class="input-row"><label class="sr-only" for="transcript">Wispr Flow or typed transcript</label><input id="transcript" placeholder="Dictate with Flow or type a phrase" autocomplete="off"><button id="submit-transcript" class="primary">Send</button></div>
+        <p class="help-text">Use your microphone, keyboard dictation/Wispr Flow, or type. First say Start. Browser speech may use your device’s speech service.</p>
+        <div class="chips"><button data-phrase="Start">Start</button><button id="replay-chip" data-phrase="Malli cheppu">Replay</button><button data-phrase="Stop">Stop</button><button id="unclear-chip">Noisy room</button></div>
+      </div>
+      <div class="panel scenarios-panel">
+        <div class="panel-heading"><span class="step-num">02</span><div><h3>Try a scenario</h3><p>Preset utterances and incoming test notifications</p></div></div>
+        <button class="scenario" id="demo-call"><span class="scenario-icon green">✆</span><span><b>Nickname-aware direct call</b><small id="call-example">“రమేష్ కాదు, చిన్నాకి ఫోన్ చెయ్”</small></span><span class="arr">→</span></button>
+        <button class="scenario" id="demo-open-app"><span class="scenario-icon green">↗</span><span><b>Open WhatsApp / apps</b><small id="open-example">వాట్సాప్ ఓపెన్ చెయ్</small></span></button>
+        <p id="supported-apps" class="help-text supported-apps"></p>
+        <button class="scenario" id="demo-record"><span class="scenario-icon red">●</span><span><b>Record audio</b><small id="record-example">ఆడియో రికార్డ్ చెయ్</small></span></button>
+        <button class="scenario" id="demo-medicine"><span class="scenario-icon gold">✚</span><span><b>Medicine & family check-in</b><small id="medicine-example">Log BP, tell Ramesh, remind at night</small></span><span class="arr">→</span></button>
+        <label class="notification-channel">Notification source <select id="notification-channel"><option>SMS</option><option>WhatsApp</option></select></label>
+        <button class="scenario" id="demo-scam"><span class="scenario-icon red">!</span><span><b>Incoming suspected scam</b><small>Fake credit / KYC test notification</small></span><span class="arr">→</span></button>
+        <button class="scenario" id="demo-otp"><span class="scenario-icon blue">◈</span><span><b>Genuine-style OTP</b><small>Normal verification message stays silent</small></span><span class="arr">→</span></button>
+        <a class="mobile-return" href="#launcher">View elder screen</a>
+        <p id="operator-note" class="note" role="status">Ready. Try a scenario or activate by saying “Start”.</p>
+      </div>
+      <div class="panel recording-panel">
+        <div class="panel-heading"><span class="step-num">●</span><div><h3>Audio recordings</h3><p>Private to this browser. Never uploaded by Sannidhi.</p></div></div>
+        <p id="recording-status" class="help-text" role="status">Say “Start”, then “Record audio”. Confirm by voice and allow the microphone.</p>
+        <label class="check-row voice-stop-choice"><input type="checkbox" id="voice-stop"> Try voice stop while recording (may use your browser's speech service; not available on every phone).</label>
+        <button class="primary stop-recording" id="stop-recording" type="button" hidden>Stop recording</button>
+        <div id="audio-clips" class="audio-clips"><p class="help-text">No recordings yet.</p></div>
+      </div>
+      <div class="panel activity-panel">
+        <div class="panel-heading"><span class="step-num">03</span><div><h3>Activity</h3><p>Local demo records · no real calls or WhatsApp messages</p></div></div>
+        <ul id="events" class="events"><li>No actions yet</li></ul>
+        <a class="caregiver-link" href="/caregiver.html">Open caregiver dashboard </a>
+      </div>
+    </aside>
+  </main>
+  <footer class="site-footer"><span>Designed for Indian elders · Telugu / Hindi / English</span><span>Browser review · sample data only</span></footer>
+</div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

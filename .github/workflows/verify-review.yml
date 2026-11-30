@@ -1,0 +1,56 @@
+name: Verify Docker reviewer prototype
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - 'Dockerfile'
+      - 'docker-compose.yml'
+      - '.dockerignore'
+      - '.env.example'
+      - 'review-web/**'
+      - '.github/workflows/verify-review.yml'
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - 'docker-compose.yml'
+      - '.dockerignore'
+      - '.env.example'
+      - 'review-web/**'
+      - '.github/workflows/verify-review.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify no secrets required
+        run: |
+          test ! -e .env
+          test -f .env.example
+          cd review-web
+          npm test
+      - name: Build and start actual Docker Compose app
+        run: |
+          docker compose config
+          docker compose up --build -d --wait --wait-timeout 90
+          curl -fsS http://localhost:3000/ -o /tmp/sannidhi-home.html
+          grep -q 'Sannidhi' /tmp/sannidhi-home.html
+          grep -q 'elder-screen' /tmp/sannidhi-home.html
+          curl -fsS http://localhost:3000/api/health
+          curl -fsS http://localhost:3000/api/ai/status | grep -q '"configured":false'
+          curl -fsS http://localhost:3000/caregiver | grep -q 'Caregiver'
+          curl -fsS http://localhost:3000/app.js -o /tmp/sannidhi-app.js
+          curl -fsS http://localhost:3000/engine/conversation.js -o /tmp/sannidhi-router.js
+          docker compose ps
+      - name: Container logs
+        if: always()
+        run: docker compose logs --no-color
+      - name: Stop containers
+        if: always()
+        run: docker compose down

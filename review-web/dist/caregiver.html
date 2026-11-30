@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sannidhi | Caregiver</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/caregiver.css">
+</head>
+<body>
+<div class="workspace caregiver-workspace">
+  <header class="brandbar">
+    <div class="brand"><span class="brand-icon">✳</span><div><b>Sannidhi<span class="brand-period">.</span></b><small>CAREGIVER SETTINGS</small></div></div>
+    <a class="back-link" href="/">← Elder launcher</a>
+  </header>
+  <main>
+    <div class="caregiver-hero">
+      <div><p class="section-kicker"><span class="small-line"></span> FAMILY CONTROL ROOM</p><h1>Care, from a distance.</h1><p class="muted">Set the voice, familiar names, and medicine routine. The senior sees only what matters.</p></div>
+      <div class="safe-pill"><span class="status-dot"></span> Local prototype · sample data</div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="caregiver-layout">
+      <form id="settings-form">
+        <section class="panel caregiver-panel">
+          <div class="panel-heading"><span class="step-num">01</span><div><h3>Language &amp; script</h3><p>Choose a familiar voice and reading preference.</p></div></div>
+          <div class="form-grid">
+            <label>Elder name<input id="elder-name" maxlength="80" required></label>
+            <label>Mother tongue<select id="language"><option value="te">Telugu · తెలుగు + English</option><option value="hi">Hindi · हिन्दी + English</option><option value="en">English (India)</option></select></label>
+            <label>Display script<select id="script"><option value="native">Mother-tongue script</option><option value="latin">Roman / Latin script</option></select></label>
+          </div>
+          <div class="info-box"><b>Wispr Flow setup</b><p id="flow-language"></p><p>Open Wispr Flow → Settings → Languages, select the pair; add the family names below to its Dictionary. Use Flow to dictate into the demo transcript field.</p></div>
+        </section>
+        <section class="panel caregiver-panel">
+          <div class="panel-heading"><span class="step-num">02</span><div><h3>Family & nicknames</h3><p>What does your elder actually call you? First contact is the default safety recipient.</p></div><button type="button" class="secondary" id="add-contact">+ Add contact</button></div>
+          <div id="contacts"></div>
+        </section>
+        <section class="panel caregiver-panel">
+          <div class="panel-heading"><span class="step-num">03</span><div><h3>Medicine routine</h3><p>Enter the prescribed schedule; this is a reminder tool, not medical advice.</p></div><button type="button" class="secondary" id="add-medicine">+ Add medicine</button></div>
+          <div id="medicines"></div>
+        </section>
+        <section class="panel caregiver-panel">
+          <div class="panel-heading"><span class="step-num">04</span><div><h3>Private, key-free processing</h3><p id="llm-status"></p></div></div>
+          <label class="check-row"><input id="allow-cloud" type="checkbox" disabled> Enable optional cloud review when a self-hosted server has a model key.</label>
+          <p class="help-text">Local mode works without keys. If cloud review is enabled, unclear utterances or suspicious non-OTP messages may be sent to the provider. Use sample information only. Audio is never uploaded by Sannidhi. The browser or Flow may use its own speech service.</p>
+        </section>
+        <div class="save-bar"><span id="save-status" role="status">Changes are saved locally.</span><button class="primary" type="submit">Save settings</button></div>
+      </form>
+      <aside>
+        <section class="panel caregiver-panel">
+          <div class="panel-heading"><span class="step-num">✳</span><div><h3>Family dictionary</h3><p>Copy these words into Wispr Flow's Dictionary.</p></div></div>
+          <div id="dictionary" class="dictionary"></div><button type="button" class="secondary" id="copy-dictionary">Copy words</button><p id="copy-status" class="help-text" role="status"></p>
+        </section>
+        <section class="panel caregiver-panel">
+          <div class="panel-heading"><span class="step-num">◷</span><div><h3>Medicine log</h3><p>Recorded doses and upcoming reminders</p></div></div>
+          <div id="dose-log" class="record-list"></div>
+          <h4>Upcoming reminders</h4><div id="reminder-log" class="record-list"></div>
+        </section>
+        <section class="panel caregiver-panel">
+          <div class="panel-heading"><span class="step-num">!</span><div><h3>Safety & activity</h3><p>Only suspicious demo notifications create alerts.</p></div></div>
+          <ul class="events" id="caregiver-events"></ul>
+          <div id="alerts" class="record-list"></div>
+        </section>
+        <section class="panel caregiver-panel">
+          <h3>Demo data</h3><p class="help-text">Reset all saved sample settings, dose records, reminders and events. This dashboard shares records with the launcher in this browser only. It does not sync across devices. Reminders are visible when the launcher is open.</p>
+          <button class="secondary danger" type="button" id="reset-demo">Reset demo data</button>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <footer class="site-footer"><span>Sannidhi · Caregiver view</span><span>Private-by-default demo</span></footer>
+</div>
+<script type="module" src="/caregiver.js"></script>
+</body>
+</html>

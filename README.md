@@ -1,3 +1,34 @@
+# Sannidhi | Round 2 submission
+
+**Start the judge-accessible browser prototype (no keys):**
+
+```bash
+docker compose up --build
+```
+
+Then open **http://localhost:3000**. The root page is the functioning
+Sannidhi reviewer interface, not a server placeholder. This is a browser
+companion to the native Android v2.5.2 app; it demonstrates regional speech,
+nickname-aware simulated direct calls, scam/OTP sample notifications,
+medicine/check-in workflows, caregiver settings and browser audio recording.
+Use the included scenario controls if your browser has no microphone or
+regional speech service. Browser calls, family messages, notifications and
+reminders are simulated; the native APK is used for real Android actions.
+Browser app links/recording retain browser-specific permission prompts.
+The browser demo is for sample data only and is not a production caregiver
+service. No API key or .env file is necessary. Optional cloud-review settings
+are documented in .env.example; default mode is local and key-free.
+
+**Native phone prototype:** build with `./gradlew :app:assembleDebug`
+or download the signed debug APK from GitHub Actions. This is the version
+used in the phone demo. The existing Android source, Gradle wrapper,
+features and tests are unchanged by adding the Docker companion.
+
+**Review tests:** `cd review-web && npm test` (Node.js 22+).
+Stop the container with `docker compose down`.
+
+---
+
 # Sannidhi — native Android phone-test prototype
 
 This is a standalone Android app, not a website, WebView, Docker service or
