@@ -11,12 +11,12 @@ final class IntentInterpreter {
         VoiceRouter.Kind.SHOW_PHOTOS,VoiceRouter.Kind.SHOW_ROUTINES,VoiceRouter.Kind.SHOW_ALARMS,
         VoiceRouter.Kind.SHOW_TIMERS,VoiceRouter.Kind.TELL_TIME,VoiceRouter.Kind.TELL_DATE,
         VoiceRouter.Kind.BATTERY,VoiceRouter.Kind.SHOW_HISTORY,VoiceRouter.Kind.SHOW_WARNINGS,
-        VoiceRouter.Kind.SHOW_APPS,VoiceRouter.Kind.SHOW_SETTINGS,VoiceRouter.Kind.DISPLAY_SETTINGS,
-        VoiceRouter.Kind.WIFI_SETTINGS,VoiceRouter.Kind.BLUETOOTH_SETTINGS,VoiceRouter.Kind.INTERNET_SETTINGS,
+        VoiceRouter.Kind.SHOW_APPS,
         VoiceRouter.Kind.CAMERA,VoiceRouter.Kind.SHOW_HELP,VoiceRouter.Kind.PLAY_RECORDINGS,VoiceRouter.Kind.OPEN_ROUTINE);
     static boolean eligible(String raw,float confidence){
-        String s=VoiceRouter.norm(raw);
+        String s=NaturalCommands.canonical(VoiceRouter.norm(raw));
         return !s.isEmpty()&&s.length()<=900&&(confidence<0||confidence>=.45f)
+            &&NewsCommands.parse(s)==null
             &&!VoiceRouter.has(s,"do not","don't","dont","never","cancel","stop","not","వద్దు","చేయకు","చెయ్యకు","मत","नहीं","radd","vaddu")
             &&!PhoneNumberCommands.requested(raw)&&!VoiceRouter.isCallRequest(raw)&&!NaturalCommands.messageRequest(s)
             &&!VoiceRouter.has(s,"password","otp","pin","bank account","aadhaar","delete","erase","reset","pay","transfer money","purchase");
@@ -36,6 +36,7 @@ final class IntentInterpreter {
     }
     static VoiceRouter.Command decode(String response,String original,List<VoiceRouter.Item> apps){
         String s=response==null?"":response.trim();
+        if(NewsCommands.parse(NaturalCommands.canonical(VoiceRouter.norm(original)))!=null)return new VoiceRouter.Command(VoiceRouter.Kind.UNKNOWN);
         if(s.regionMatches(true,0,"ANSWER:",0,7)){
             String answer=ConversationRules.clean(s.substring(7));
             if(!answer.isEmpty()&&!answer.toUpperCase(Locale.ROOT).contains("ACTION:"))
@@ -51,7 +52,7 @@ final class IntentInterpreter {
                 // No model-provided app identifiers. Exact alias must occur
                 // in the recognized sentence, and the target must be unique.
                 if(!arg.isEmpty())return new VoiceRouter.Command(VoiceRouter.Kind.UNKNOWN);List<VoiceRouter.Item> matches=new ArrayList<>();
-                for(VoiceRouter.Item app:apps)if(VoiceRouter.has(input,app.aliases.toArray(new String[0])))matches.add(app);
+                for(VoiceRouter.Item app:apps)if(!app.id.endsWith(".settings")&&VoiceRouter.has(input,app.aliases.toArray(new String[0])))matches.add(app);
                 List<VoiceRouter.Item> all=new ArrayList<>(matches);
                 matches.removeIf(a->all.stream().anyMatch(b->b!=a&&VoiceRouter.norm(b.label).startsWith(VoiceRouter.norm(a.label)+" ")));
                 if(matches.size()==1)return new VoiceRouter.Command(kind,matches.get(0).id);

@@ -18,7 +18,7 @@ public final class UsabilitySelfTest {
         video("play paneer recipe video","paneer recipe video");
         video("how to make paneer","how to make paneer");
         video("play gardening tutorial","gardening tutorial");
-        video("show news","news");
+        video("play news on YouTube","news");
         video("play Super Bottom from YouTube","super bottom");
         video("పనీర్ రెసిపీ చూపించు","పనీర్ రెసిపీ");
         video("పనీర్ రెసిపీ ప్లే చెయ్","పనీర్ రెసిపీ");

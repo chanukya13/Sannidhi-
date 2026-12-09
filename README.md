@@ -38,6 +38,21 @@ dialer, MediaRecorder and notification APIs.
 
 **Build:** GitHub Actions validates the Gradle 8.9 wrapper, runs the Java self-tests, compiles and verifies a signed debug APK, and uploads it as a downloadable artifact. Real-device behavior depends on the phone's speech engine and must be tested on the phone.
 
+## 2.5.4 news test
+
+The Android test APK installs as **Sannidhi News Test** alongside 2.5.3.
+To build that APK locally, use `./gradlew :app:assembleDebug -PsannidhiNewsTest`.
+
+- Tap the mic and say “What is the latest news?”, “ఈరోజు తాజా వార్తలు చెప్పు”,
+  or “आज की ताज़ा ख़बरें सुनाओ”. Sannidhi reads up to three dated headlines
+  from the selected Indian Google News edition and names their publishers.
+  Tap a headline to read its article.
+- Try “Latest news about electric vehicles” or “What is the new G.O. on electric
+  vehicles in Telangana?” Government-order results are related headlines.
+  The search link opens government websites for checking the order itself.
+- News needs internet access. If the feed times out or has no fresh items,
+  Sannidhi says so and offers a search link.
+
 ## App description for 2.5.3
 
 Sannidhi is a voice-first Android companion for older adults. Tap the mic and

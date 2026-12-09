@@ -193,6 +193,8 @@ public final class MainActivity extends Activity {
         headline.setTextColor(alert?0xfffff7e4:palette.homeInk);detail.setTextColor(alert?0xfffff7e4:palette.homeInk);
         cue.setTextColor(alert?0xffffd990:palette.homeAccent);heard.setTextColor(alert?0xfffff7e4:palette.homeMuted);diagnostic.setTextColor(alert?0xfffff7e4:palette.homeMuted);
         brand.setTextColor(alert?0xffffd990:palette.homeAccent);
+        if(detail.getMovementMethod()!=null)detail.setMovementMethod(null);
+        cue.setOnClickListener(null);cue.setClickable(false);
         headline.setText(title);detail.setText(body);detail.setMaxLines(page.equals("answer")?9:Integer.MAX_VALUE);cue.setText(instructions);
         clock.setVisibility(page.equals("home")?View.VISIBLE:View.GONE);
         battery.setVisibility(page.equals("home")?View.VISIBLE:View.GONE);
@@ -220,7 +222,7 @@ public final class MainActivity extends Activity {
         if(recordingStarting){cancelRecordStart();home(false);return;}
         if(requestingCall||requestingContacts||requestingOwnNumber||requestingMic||requestingTorch||requestingPhoto||photoLaunched)return;
         if(speaking){interruptSpeech();return;}
-        if(page.equals("action")||page.equals("answer_wait")||page.equals("video_wait")||page.equals("notification_wait")||page.equals("number_wait"))home(false);
+        if(page.equals("action")||page.equals("answer_wait")||page.equals("video_wait")||page.equals("news_wait")||page.equals("notification_wait")||page.equals("number_wait"))home(false);
         if(listening){cancelRecognition();home(false);return;}
         page="listen";lastHeard="";lastStatus="";retryDetectedLocale="";clarifyingCall=false;clarifyingNumber=false;contactRetry=false;clarificationAttempts=0;pendingParameter=null;
         listeningStarted=0;recognitionAttempts=0;
@@ -372,6 +374,7 @@ public final class MainActivity extends Activity {
             bias.addAll(Arrays.asList("set an alarm","keep alarm","remove the alarm","cancel the alarm","turn off the alarm","snooze the alarm","show alarms","set a timer","stop the timer","cancel the reminder",
                 "అలారం పెట్టు","అలారం తీసేయి","అలారం ఆపు","టైమర్ పెట్టు","టైమర్ ఆపు",
                 "अलार्म लगाओ","अलार्म हटा दो","अलार्म बंद करो","टाइमर लगाओ","टाइमर रोक दो"));
+            bias.addAll(Arrays.asList("latest news","today's headlines","government order","new electric vehicle rules","G.O.","Telangana","తాజా వార్తలు","ఈరోజు వార్తలు","జీవో","ఎలక్ట్రిక్ వాహనాలు","आज की खबरें","ताज़ा समाचार","सरकारी आदेश","इलेक्ट्रिक वाहन"));
             if(data.flag("offline",false))try{java.util.Iterator<String> keys=new org.json.JSONObject(data.get("favorite_videos","{}")).keys();while(keys.hasNext()&&bias.size()<120)bias.add(keys.next());}catch(Exception ignored){}
             if(data.flag("offline",false)){
                 for(VoiceRouter.Item item:contactItems()){if(bias.size()>=100)break;bias.add(item.label);}
@@ -724,7 +727,7 @@ public final class MainActivity extends Activity {
             case FLASHLIGHT:case VOLUME:case WIFI_SETTINGS:case BLUETOOTH_SETTINGS:case INTERNET_SETTINGS:
             case CAMERA:case SHOW_MESSAGES:case SHOW_CALLS:case SHOW_SETTINGS:case SHOW_HISTORY:case SMS_DRAFT:case WHATSAPP_DRAFT:
             case MEDIA_VIDEO:case MEDIA_MUSIC:case MEDIA_CONTROL:case PHOTO_CAPTURE:case SHOW_PHOTOS:case ADD_ROUTINE:case SHOW_ROUTINES:case OPEN_ROUTINE:
-            case SHOW_HELP:case SHOW_APPS:case SHOW_CONTACTS:case SHOW_WARNINGS:case DISPLAY_SETTINGS:case SET_THEME:case WEB_SEARCH:case MAP_SEARCH:case ANSWER:execute(command);break;
+            case SHOW_HELP:case SHOW_APPS:case SHOW_CONTACTS:case SHOW_WARNINGS:case DISPLAY_SETTINGS:case SET_THEME:case WEB_SEARCH:case MAP_SEARCH:case NEWS:case ANSWER:execute(command);break;
             default:home(false);break;
         }
     }
@@ -791,6 +794,7 @@ public final class MainActivity extends Activity {
     private void execute(VoiceRouter.Command c){
         switch(c.kind){
             case ANSWER:answerQuestion(c.message);break;
+            case NEWS:requestNews(c.message,c.target.equals("official"));break;
             case SHOW_HELP:showCommandHelp(NaturalCommands.Hint.GENERAL,false);break;
             case SHOW_APPS:showInstalledApps();break;
             case SHOW_CONTACTS:openPhoneAction(new Intent(Intent.ACTION_VIEW,android.provider.ContactsContract.Contacts.CONTENT_URI),l("కాంటాక్ట్స్ చూపిస్తున్నా.","कॉन्टैक्ट दिखा रही हूँ।","Opening contacts."),"contacts");break;
@@ -943,6 +947,66 @@ public final class MainActivity extends Activity {
         home(false);page="answer";
         screen(l("సన్నిధి సమాధానం","सन्निधि का जवाब","Sannidhi’s answer"),cleaned,l("మైక్ నొక్కి మళ్లీ అడగండి","फिर पूछने के लिए माइक दबाएँ","Tap mic to ask another question"));
         status(engine.equals("local")?l("ఫోన్‌లోని సాధారణ సమాధానం","फ़ोन में मौजूद सामान्य जवाब","On-device basic answer"):engine);speak(cleaned,null,true);
+    }
+    private void requestNews(String query,boolean official){
+        home(false);page="news_wait";int generation=serviceGeneration;
+        screen(l("వార్తలు చూస్తున్నా…","ख़बरें देख रही हूँ…","Checking the news…"),"",
+            l("మైక్ నొక్కి ఇంకోటి అడగండి","माइक दबाकर कुछ और पूछिए","Tap the mic to ask something else"));
+        String language=data.language();
+        serviceWorker.execute(()->{
+            List<NewsFeed.Headline> headlines;
+            try{headlines=NewsFeed.fetch(query,language);}
+            catch(Exception error){headlines=Collections.emptyList();}
+            List<NewsFeed.Headline> result=headlines;
+            ui.post(()->{if(newsRequestActive(generation))showNews(query,official,result);});
+        });
+        ui.postDelayed(()->{if(newsRequestActive(generation))showNews(query,official,Collections.emptyList());},8500);
+    }
+    private boolean newsRequestActive(int generation){
+        return foreground&&!settings&&generation==serviceGeneration&&page.equals("news_wait");
+    }
+    private void showNews(String query,boolean official,List<NewsFeed.Headline> headlines){
+        home(false);page="news";
+        String heading=official?l("ప్రభుత్వ ఉత్తర్వుల వార్తలు","सरकारी आदेश से जुड़ी ख़बरें","Government order news"):
+            l("తాజా వార్తలు","ताज़ा ख़बरें",query.isEmpty()?"Latest headlines":"Recent headlines");
+        String linkLabel=official?l("ప్రభుత్వ వెబ్‌సైట్లలో వెతకండి","सरकारी वेबसाइटों पर खोजें","Search government websites"):
+            l("Google News తెరవండి","Google News खोलें","Open Google News");
+        String sourceUrl=official?NewsFeed.governmentUrl(query):NewsFeed.searchUrl(query,data.language());
+        if(headlines.isEmpty()){
+            String unavailable=l("తాజా వార్తలు ఇప్పుడే దొరకలేదు.","अभी ताज़ा ख़बरें नहीं मिलीं।","I couldn't find fresh headlines right now.");
+            screen(heading,unavailable,"");
+            speak(unavailable+" "+linkLabel,null,true);
+        }else{
+            screen(heading,"","");
+            android.text.SpannableStringBuilder body=new android.text.SpannableStringBuilder();
+            StringBuilder spoken=new StringBuilder(heading).append(". ");
+            for(NewsFeed.Headline story:headlines){
+                if(body.length()>0)body.append("\n\n");
+                int from=body.length();
+                body.append(story.title);
+                body.setSpan(new android.text.style.ClickableSpan(){
+                    @Override public void onClick(View view){openNewsLink(story.url);}
+                    @Override public void updateDrawState(android.text.TextPaint paint){
+                        paint.setColor(palette.homeInk);paint.setUnderlineText(true);
+                    }
+                },from,body.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                String date=story.date(data.locale());
+                body.append("\n").append(story.publisher).append(" · ").append(date);
+                spoken.append(story.publisher).append(", ").append(date).append(". ").append(story.title).append(". ");
+            }
+            detail.setMaxLines(10);
+            detail.setText(body);
+            detail.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+            if(official)spoken.append(l("ఉత్తర్వు వివరాలు ప్రభుత్వ వెబ్‌సైట్‌లో చూడండి.",
+                "आदेश की पुष्टि सरकारी वेबसाइट पर करें।","Check the government website to confirm the order."));
+            speak(spoken.toString().trim(),null,true);
+        }
+        cue.setText(linkLabel);cue.setOnClickListener(v->openNewsLink(sourceUrl));
+    }
+    private void openNewsLink(String url){
+        stopSpeech();
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
+        catch(ActivityNotFoundException error){toast(l("వార్తల లింక్ తెరవలేకపోయా.","ख़बर का लिंक नहीं खुला।","Could not open the news link."));}
     }
     private String videoLabel(String query){return query.isEmpty()?l("యూట్యూబ్","यूट्यूब","YouTube"):query;}
     private String favoriteVideo(String query){
