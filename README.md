@@ -8,7 +8,7 @@ docker compose up --build
 
 Then open **http://localhost:3000**. The root page is the functioning
 Sannidhi reviewer interface, not a server placeholder. This is a browser
-companion to the native Android v2.5.2 app; it demonstrates regional speech,
+companion to the native Android app. It demonstrates regional speech,
 nickname-aware simulated direct calls, scam/OTP sample notifications,
 medicine/check-in workflows, caregiver settings and browser audio recording.
 Use the included scenario controls if your browser has no microphone or
@@ -38,6 +38,59 @@ dialer, MediaRecorder and notification APIs.
 
 **Build:** GitHub Actions validates the Gradle 8.9 wrapper, runs the Java self-tests, compiles and verifies a signed debug APK, and uploads it as a downloadable artifact. Real-device behavior depends on the phone's speech engine and must be tested on the phone.
 
+## App description for 2.5.3
+
+Sannidhi is a voice-first Android companion for older adults. Tap the mic and
+speak in Telugu, Hindi, or English to call family, manage alarms, open apps,
+find videos, or ask a question. Google Search, YouTube, and AI are available
+without entering an API key or enabling an integration in Settings.
+
+**Heads up.** Google Search and YouTube need internet. Some new videos open
+as search results, and some phones need a one-time AI model download. Your
+Clock app may open its own controls, for example when you ask to change a
+timer or when several alarms match a time.
+
+### Voice and Clock behavior
+
+- “Keep alarm at 9:30” requests a one-time 09:30 alarm. “Remove the alarm at
+  9:30” requests dismissal of that time. Say “9:30 PM” for an evening alarm.
+  “Cancel my alarm” asks for the time. “Cancel the next alarm” targets the
+  next scheduled or currently ringing alarm.
+- “Snooze the alarm for five minutes” requests a snooze for a ringing alarm.
+  Pausing, restarting, or stopping an active timer opens the Clock app’s
+  timers. Android supports dismissing expired timers through a separate action.
+- Clock decides whether the action is supported, how it displays multiple
+  matches, and whether dismissal of a repeating alarm affects just the next
+  occurrence. Permanent changes to repeating alarms or multiple alarms are
+  handled in Clock.
+- The app prefers a compatible installed Wispr Flow Android speech service
+  when the device exposes one and can switch to Android recognition if that
+  service fails. On typical Android installations, the phone's speech
+  recognizer handles the voice-only mic. Direct Wispr API transcription
+  requires documented speech access from Wispr.
+
+### Default service configuration
+
+The APK works without a server. Google Search and Maps use Google links.
+YouTube opens curated or saved titles directly and can open YouTube search
+for new titles. AI uses Gemini Nano on supported devices, with a verified
+Qwen 2.5 0.5B model as the downloadable on-device fallback.
+
+For a build with managed cloud services, deploy the existing Node/Docker
+server behind HTTPS, set `GEMINI_API_KEY` and `YOUTUBE_DATA_API_KEY` on that
+server, and build the APK with `SANNIDHI_SERVICE_ORIGIN` set to its HTTPS
+origin. In GitHub Actions, this is a repository variable containing only the
+public origin. Keep both provider keys server-side. The static browser
+deployment does not host these endpoints.
+
+With that setup, the app uses Gemini 3.5 Flash-Lite for eligible questions
+and the YouTube Data API for new video searches. Only the current eligible
+question or video query and its language are sent to the corresponding
+service. The app uses its built-in fallbacks when the server is unavailable
+or its quota is reached. Provider free tiers have usage limits. The server
+has per-process limits, so apply a shared rate limit at the HTTPS edge if
+deploying multiple instances.
+
 ## Build an APK (choose one)
 
 ### Option A — GitHub Actions
@@ -48,9 +101,9 @@ dialer, MediaRecorder and notification APIs.
 3. In the repository, select **Actions → Build Sannidhi Android APK →
    Run workflow**. Pushing the source to main/master also starts the build.
    No API keys or secrets are required.
-4. When the workflow succeeds, download **Sannidhi-native-test-apk** from
+4. When the workflow succeeds, download **Sannidhi-v2.5.3-native-test-apk** from
    the run's Artifacts section (sign in to GitHub). Extract its ZIP to find
-   `Sannidhi-debug.apk`.
+   `Sannidhi-v2.5.3-debug.apk`.
 5. Transfer the APK to your test phone and install that trusted test build.
    Follow normal Android installation prompts; do not disable device
    security or grant unrelated permissions.
@@ -449,6 +502,9 @@ match the finite local router.
   and third-party playback still need real-device testing.
 
 ## v2.4 — Conversational AI, traditional floral wallpaper, direct YouTube
+
+This section describes the historical v2.4 configuration. Current builds use
+the default service configuration described above.
 
 Version 2.3 remains preserved at commit e1fbc9a027c38264e90b1e126669507615650cfc
 and in its previous APK. The v2.4 native app retains the previous speech

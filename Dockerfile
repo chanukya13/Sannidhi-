@@ -1,7 +1,7 @@
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000
-COPY --chown=node:node review-web/package.json review-web/server.js review-web/cloud.js ./
+COPY --chown=node:node review-web/package.json review-web/server.js review-web/cloud.js review-web/native-integrations.js ./
 COPY --chown=node:node review-web/dist ./dist
 USER node
 EXPOSE 3000
