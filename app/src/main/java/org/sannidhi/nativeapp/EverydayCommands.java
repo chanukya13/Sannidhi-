@@ -10,7 +10,7 @@ final class EverydayCommands {
     private static final String[][] NUMBERS={
         {"zero","సున్నా","शून्य","जीरो"},
         {"one","ఒకటి","ఒక్క","ఒక","एक","ek","okka","okati"},
-        {"two","రెండు","दो","do","rendu"},
+        {"two","రెండు","दो","rendu"},
         {"three","మూడు","तीन","teen","moodu"},
         {"four","నాలుగు","चार","char","nalugu"},
         {"five","ఐదు","पाँच","पांच","paanch","aidu"},
@@ -34,33 +34,57 @@ final class EverydayCommands {
         {"twenty three","ఇరవై మూడు","तेईस"},
         {"twenty four","ఇరవై నాలుగు","चौबीस"}
     };
+    private static final String[] TENS={"","","twenty","thirty","forty","fifty"};
+    private static final String BOUNDARY_START="(?<![\\p{L}\\p{M}\\p{N}])";
+    private static final String BOUNDARY_END="(?![\\p{L}\\p{M}\\p{N}])";
+    private static final Pattern CLOCK_NUMBERS=Pattern.compile(BOUNDARY_START+"([0-9]{1,2})"+BOUNDARY_END+"(?:\\s+([0-9]{1,2})"+BOUNDARY_END+")?");
+    private static final Pattern LONG_NUMBER=Pattern.compile("[0-9]{3,}");
+    private static String replaceWord(String source,String word,String replacement){
+        return source.replaceAll(BOUNDARY_START+Pattern.quote(word)+BOUNDARY_END," "+replacement+" ");
+    }
     private static String digits(String text){
         StringBuilder s=new StringBuilder();
         for(char ch:(text==null?"":text).toCharArray()){
             int d=Character.digit(ch,10);s.append(d>=0?(char)('0'+d):ch);
         }
-        String out=VoiceRouter.norm(s.toString());
+        String out=VoiceRouter.norm(s.toString()).replaceAll("(?<=[0-9])(?=am\\b|pm\\b)"," ")
+            .replaceAll("\\bdo(?=\\s+(?:hours?|minutes?|seconds?|minute|min|sec|ghante))","2");
+        for(int tens=2;tens<=5;tens++){
+            for(int ones=1;ones<=9;ones++){
+                out=replaceWord(out,TENS[tens]+" "+NUMBERS[ones][0],Integer.toString(tens*10+ones));
+            }
+            out=replaceWord(out,TENS[tens],Integer.toString(tens*10));
+        }
+        out=replaceWord(replaceWord(replaceWord(replaceWord(out,"ముప్పై","30"),"तीस","30"),"నలభై ఐదు","45"),"पैंतालीस","45");
         for(int i=NUMBERS.length-1;i>=0;i--)for(String word:NUMBERS[i])
-            out=out.replaceAll("(?<![\\p{L}\\p{M}\\p{N}])"+Pattern.quote(word)+"(?![\\p{L}\\p{M}\\p{N}])"," "+i+" ");
-        out=out.replaceAll("(?<![\\p{L}\\p{M}\\p{N}])(thirty|ముప్పై|तीस)(?![\\p{L}\\p{M}\\p{N}])"," 30 ")
-            .replaceAll("(?<![\\p{L}\\p{M}\\p{N}])(forty five|నలభై ఐదు|पैंतालीस)(?![\\p{L}\\p{M}\\p{N}])"," 45 ");
+            out=replaceWord(out,word,Integer.toString(i));
         return out.replaceAll("\\s+"," ").trim();
     }
     static boolean has(String s,String... items){return VoiceRouter.has(s,items);}
     static VoiceRouter.Command cmd(Kind kind){return new VoiceRouter.Command(kind);}
     static VoiceRouter.Command cmd(Kind kind,String arg){return new VoiceRouter.Command(kind,arg);}
     static String time(String text){
-        String s=digits(text);
+        String teluguHours="(తొమ్మిది|ఎనిమిది|ఏడు|ఆరు|ఐదు|నాలుగు|మూడు|రెండు|పది|పదకొండు|పన్నెండు)";
+        String prepared=VoiceRouter.norm(text).replaceAll(teluguHours+"న్నర(?:కు|కి)?"+BOUNDARY_END,"$1 30")
+            .replaceAll(teluguHours+"(?:కి|కు)"+BOUNDARY_END,"$1 ")
+            .replaceAll("(ముప్పై|నలభై ఐదు)(?:కి|కు)"+BOUNDARY_END,"$1 ")
+            .replaceAll("(हटा|लगा|कर|बजा|बदल|रोक|दिखा|चला) दो"+BOUNDARY_END,"$1")
+            .replaceAll("\\bthe one\\b(?= at| for)"," ");
+        String s=digits(prepared).replaceAll("(?<![\\p{L}\\p{N}])([0-9]{1,2})\\s+(?:గంటల(?:కు|కి)?|घंटे|baje|बजकर|oh)\\s+(?=[0-9])","$1 ")
+            .replaceAll("(?<![\\p{L}\\p{N}])(?:half past|साढ़े|साढ़े|साढे|saadhe)\\s+([0-9]{1,2})(?![0-9])","$1 30")
+            .replaceAll("(?<![\\p{L}\\p{N}])(?:quarter past|सवा)\\s+([0-9]{1,2})(?![0-9])","$1 15");
         boolean am=has(s,"am","a m","morning","early morning","ఉదయం","పొద్దున","పొద్దుట","सुबह","subah","udayam","poddu");
         boolean pm=has(s,"pm","p m","afternoon","evening","night","tonight","మధ్యాహ్నం","సాయంత్రం","రాత్రి","दोपहर","शाम","रात","raat","evening");
         if(am&&pm)return "";
         if(Arrays.asList(s.split(" ")).stream().anyMatch(x->VoiceRouter.eq(x,"or","లేదా","या")))return "";
         if(has(s,"midnight","అర్ధరాత్రి","आधी रात"))return "00:00";
         if(has(s,"noon","మధ్యాహ్నం 12","दोपहर 12")&&!s.matches(".*\\b(?!12\\b)\\d+\\b.*"))return "12:00";
-        Matcher m=Pattern.compile("(?<![\\p{L}\\p{N}])([0-9]{1,2})(?![0-9])(?:\\s+([0-9]{1,2})(?![0-9]))?").matcher(s);
+        // A number glued to a regional time suffix is common in ASR output.
+        s=s.replaceAll("(?<=[0-9])(?=కి|కు|గంట|बजे|बजकर)"," ").replaceAll("\\s+"," ");
+        Matcher m=CLOCK_NUMBERS.matcher(s);
         if(!m.find())return "";
         int hour=Integer.parseInt(m.group(1)),minute=m.group(2)==null?0:Integer.parseInt(m.group(2));
-        if(m.find()||minute>59||hour>23)return "";
+        if(m.find()||minute>59||hour>23||LONG_NUMBER.matcher(s).find())return "";
         if((am||pm)&&(hour<1||hour>12))return "";
         if(am&&hour==12)hour=0;else if(pm&&hour<12)hour+=12;
         return String.format(Locale.ROOT,"%02d:%02d",hour,minute);
@@ -95,13 +119,13 @@ final class EverydayCommands {
             if(seconds>0&&has(s,"in","after","later","తర్వాత","తరువాత","బాద్","बाद","में"))return cmd(Kind.SET_TIMER,Integer.toString(seconds));
             String local=time(text);return local.isEmpty()?cmd(Kind.ALARM_TIME_NEEDED):cmd(Kind.SET_ALARM,local);
         }
-        boolean alarm=has(s,"alarm","alarms","అలారం","అలారమ్","అలారంం","अलार्म","एलार्म","wake me up","wake up at","wake me at","get me up at","నన్ను లేపు","లేపండి","లేపు","ఉదయం లేపు","nannu lepu","utha dena","उठा देना","जगा देना","जगाना");
+        boolean alarm=has(s,ClockCommands.ALARM)||has(s,"wake me up","wake up at","wake me at","get me up at","నన్ను లేపు","లేపండి","లేపు","ఉదయం లేపు","nannu lepu","utha dena","उठा देना","जगा देना","जगाना");
         if(alarm){
-            if(has(s,"show","open","list","cancel","dismiss","delete","off","చూపించు","చూపించండి","ఆపు","తీసేయ్","दिखाओ","बंद","हटाओ"))return cmd(Kind.SHOW_ALARMS);
+            int seconds=duration(text);
+            if(seconds>0&&has(s,"in","after","from now","తర్వాత","తరువాత","बाद","में"))return cmd(Kind.SET_TIMER,Integer.toString(seconds));
             String local=time(text);return local.isEmpty()?cmd(Kind.ALARM_TIME_NEEDED):cmd(Kind.SET_ALARM,local);
         }
         if(has(s,"timer","టైమర్","टाइमर","countdown")){
-            if(has(s,"show","open","stop","cancel","ఆపు","बंद","रोक"))return cmd(Kind.SHOW_TIMERS);
             int seconds=duration(text);return seconds==0?cmd(Kind.TIMER_DURATION_NEEDED):cmd(Kind.SET_TIMER,Integer.toString(seconds));
         }
         boolean torch=has(s,"flashlight","flash light","torch","torchlight","torch light","టార్చ్","టార్చ్ లైట్","ఫ్లాష్ లైట్","లైట్","टॉर्च","फ्लैशलाइट");

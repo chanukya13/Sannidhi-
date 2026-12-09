@@ -6,6 +6,11 @@ import java.util.*;
  * an engine error. Never make calls, capture audio/photos, send messages,
  * alter settings, schedule reminders, or start playback from partial data. */
 final class SpeechRecovery {
+    static String firstTranscript(List<String> values){
+        if(values!=null)for(String value:values)if(value!=null&&!value.trim().isEmpty())return value.trim();
+        return "";
+    }
+    static boolean hasTranscript(List<String> values){return !firstTranscript(values).isEmpty();}
     static VoiceRouter.Command videoSearch(String transcript,int repetitions,boolean ended,List<VoiceRouter.Item> apps){
         if(!ended||repetitions<2||transcript==null)return null;
         VoiceRouter.Command c=VoiceRouter.parse(transcript,apps,Collections.emptyList());
@@ -26,9 +31,9 @@ final class SpeechRecovery {
      * regional models cannot switch together; a successful recent locale is
      * remembered, and a detected language can guide the single retry. */
     static String commandLocale(String selected,String regional,int attempts,boolean bilingual,String lastSuccessful,String detected){
-        if(!selected.equals("auto")||bilingual||regional.equals("en-IN"))
+        if(!selected.equals("auto")||regional.equals("en-IN"))
             return alternateLocale(selected,regional,attempts,bilingual,lastSuccessful);
-        String preferred=(lastSuccessful.equals("en-IN")||lastSuccessful.equals(regional))?lastSuccessful:"en-IN";
+        String preferred=(lastSuccessful.equals("en-IN")||lastSuccessful.equals(regional))?lastSuccessful:bilingual?regional:"en-IN";
         if(attempts<=1)return preferred;
         String code=Locale.forLanguageTag(detected).getLanguage();
         String hint=code.isEmpty()?"":code+"-IN";

@@ -5,9 +5,11 @@ import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isConfigured,review} from './cloud.js';
+import {nativeIntegrations} from './native-integrations.js';
 const root=fileURLToPath(new URL('./dist/',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json; charset=utf-8'};
 export function createServer(){
+  const handleNative=nativeIntegrations();
   return http.createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Referrer-Policy','no-referrer');
@@ -16,6 +18,8 @@ export function createServer(){
     res.setHeader('Cache-Control','no-cache');
     try{
       const pathname=new URL(req.url,'http://localhost').pathname;
+      if(pathname==='/api/native/answer')return await handleNative(req,res,'answer');
+      if(pathname==='/api/native/videos')return await handleNative(req,res,'videos');
       if(pathname==='/api/ai/status'&&req.method==='GET'){
         res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({configured:isConfigured()}));
       }

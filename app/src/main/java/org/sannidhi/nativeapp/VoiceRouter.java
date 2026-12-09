@@ -8,7 +8,8 @@ import java.util.*;
 public final class VoiceRouter {
     public enum Kind { UNKNOWN, AMBIGUOUS, START, STOP, REPLAY, OPEN, CALL, RECORD,
         STOP_RECORD, MEDICINE, FAMILY_ALERT, PLAY_RECORDINGS, SCAN_MESSAGES, SET_ALARM, ALARM_TIME_NEEDED,
-        SET_TIMER, TIMER_DURATION_NEEDED, SHOW_ALARMS, SHOW_TIMERS, TELL_TIME, TELL_DATE, BATTERY,
+        SET_TIMER, TIMER_DURATION_NEEDED, DISMISS_ALARM, DISMISS_ALARM_TIME_NEEDED, SNOOZE_ALARM, DISMISS_EXPIRED_TIMERS,
+        SHOW_ALARMS, MANAGE_ALARMS, SHOW_TIMERS, MANAGE_TIMERS, TELL_TIME, TELL_DATE, BATTERY,
         FLASHLIGHT, VOLUME, WIFI_SETTINGS, BLUETOOTH_SETTINGS, INTERNET_SETTINGS, CAMERA,
         SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS, ADD_ROUTINE, SHOW_ROUTINES, OPEN_ROUTINE, SHOW_HELP, SHOW_APPS, SHOW_CONTACTS, SHOW_WARNINGS, DISPLAY_SETTINGS, SET_THEME, WEB_SEARCH, MAP_SEARCH, ANSWER, CHECK_NOTIFICATIONS, CONTACT_NUMBER, OWN_NUMBER }
     public static final class Item {
@@ -181,7 +182,7 @@ public final class VoiceRouter {
         if(query!=null&&query.kind==Kind.SCAN_MESSAGES&&(requested==null||requested.kind!=Kind.SHOW_WARNINGS)&&has(s,"or not","లేదా","या नहीं"))return query;
         String active=correction(s);
         if(has(s,"don't","do not","dont","never","చేయకు","చెయ్యకు","తెరవకు","मत खोलो","मत लगाओ","मत करना","मत करो","నాకు వద్దు")
-            ||has(active,"no","not","cancel","vaddu","వద్దు","వద్దండి","मत","nahi","नहीं","रहने दो","మానేయ్")
+            ||has(active,"no","not","vaddu","వద్దు","వద్దండి","मत","nahi","नहीं","रहने दो","మానేయ్")
             ||s.endsWith(" కాదు")||s.endsWith(" नहीं")||s.endsWith(" nahi"))return new Command(Kind.STOP);
         // Look up private phone numbers locally before call, dialer,
         // contacts UI, web search or the conversational model.
@@ -197,6 +198,11 @@ public final class VoiceRouter {
             }
         }
         if(requested!=null&&(requested.kind==Kind.SHOW_WARNINGS||requested.kind==Kind.WEB_SEARCH||requested.kind==Kind.MAP_SEARCH))return requested;
+        if(!NaturalCommands.messageRequest(s)&&!has(s,"on youtube","from youtube","యూట్యూబ్‌లో","यूट्यूब पर")){
+            Command clock=ClockCommands.manage(text,s);
+            if(clock!=null)return isCallRequest(s)?new Command(Kind.AMBIGUOUS):clock;
+        }
+        if(has(active,"cancel"))return new Command(Kind.STOP);
         if(query!=null&&query.kind==Kind.SCAN_MESSAGES)return query;
         if(NotificationCommands.requested(s)&&requested==null)return new Command(Kind.CHECK_NOTIFICATIONS);
         if(query!=null)return query;
@@ -282,10 +288,8 @@ public final class VoiceRouter {
         Command first=parse(texts.get(0),apps,contacts);
         if(first.kind==Kind.STOP)return first;
         if(first.kind==Kind.AMBIGUOUS)return first;
-        float top=score(scores,0);
         List<String> credible=new ArrayList<>();
         for(int i=0;i<texts.size();i++){
-            float v=score(scores,i);
             if(i>0){
                 Command alternative=parse(texts.get(i),apps,contacts);Kind candidate=alternative.kind;
                 if(first.kind==Kind.ANSWER&&candidate==Kind.ANSWER)continue;
@@ -294,18 +298,27 @@ public final class VoiceRouter {
                 // hypothesis that merely lost the topic word. Explicit
                 // provider conflicts, cancel, calls and other actions stay ambiguous.
                 if(first.kind==Kind.MEDIA_VIDEO&&candidate==Kind.MEDIA_MUSIC&&alternative.target.isEmpty()&&!first.message.isEmpty()&&MediaCommands.videoTopic(norm(texts.get(0)))&&!MediaCommands.explicitMusic(norm(texts.get(i))))continue;
-                if((first.kind==Kind.SET_ALARM&&candidate==Kind.ALARM_TIME_NEEDED)||(first.kind==Kind.SET_TIMER&&candidate==Kind.TIMER_DURATION_NEEDED))continue;
+                if((first.kind==Kind.SET_ALARM&&candidate==Kind.ALARM_TIME_NEEDED)||(first.kind==Kind.SET_TIMER&&candidate==Kind.TIMER_DURATION_NEEDED)
+                    ||(first.kind==Kind.DISMISS_ALARM&&candidate==Kind.DISMISS_ALARM_TIME_NEEDED))continue;
             }
-            if(i==0||v<0||top<0||v>=Math.max(0.35f,top-0.25f))credible.add(texts.get(i));
+            if(credible(scores,i))credible.add(texts.get(i));
         }
         Command best=alternatives(credible,apps,contacts);
         if(best.kind==Kind.AMBIGUOUS)return best;
         if(best.kind==Kind.STOP&&first.kind!=Kind.STOP)return new Command(Kind.UNKNOWN);
-        if(best.kind==Kind.CONTACT_NUMBER||best.kind==Kind.OWN_NUMBER||best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT||best.kind==Kind.SET_ALARM||best.kind==Kind.SET_TIMER||best.kind==Kind.FLASHLIGHT||best.kind==Kind.VOLUME||best.kind==Kind.SMS_DRAFT||best.kind==Kind.WHATSAPP_DRAFT||best.kind==Kind.PHOTO_CAPTURE||best.kind==Kind.ADD_ROUTINE||best.kind==Kind.SET_THEME||best.kind==Kind.WEB_SEARCH||best.kind==Kind.MAP_SEARCH||best.kind==Kind.ANSWER){
-            if(!first.key().equals(best.key())||(top>=0&&top<0.45f))return new Command(Kind.AMBIGUOUS);
+        if(best.kind==Kind.CONTACT_NUMBER||best.kind==Kind.OWN_NUMBER||best.kind==Kind.CALL||best.kind==Kind.RECORD||best.kind==Kind.MEDICINE||best.kind==Kind.FAMILY_ALERT||best.kind==Kind.SET_ALARM||best.kind==Kind.SET_TIMER||best.kind==Kind.DISMISS_ALARM||best.kind==Kind.SNOOZE_ALARM||best.kind==Kind.DISMISS_EXPIRED_TIMERS||best.kind==Kind.FLASHLIGHT||best.kind==Kind.VOLUME||best.kind==Kind.SMS_DRAFT||best.kind==Kind.WHATSAPP_DRAFT||best.kind==Kind.PHOTO_CAPTURE||best.kind==Kind.ADD_ROUTINE||best.kind==Kind.SET_THEME||best.kind==Kind.WEB_SEARCH||best.kind==Kind.MAP_SEARCH||best.kind==Kind.ANSWER){
+            if(!first.key().equals(best.key())||!primaryConfident(scores))return new Command(Kind.AMBIGUOUS);
         }
         if(first.kind!=Kind.UNKNOWN&&!first.key().equals(best.key()))return new Command(Kind.AMBIGUOUS);
         return best;
+    }
+    static boolean credible(float[] scores,int index){
+        float top=score(scores,0),candidate=score(scores,index);
+        return index==0||candidate<0||top<0||candidate>=Math.max(0.35f,top-0.25f);
+    }
+    static boolean primaryConfident(float[] scores){
+        float top=score(scores,0);
+        return top<0||top>=0.45f;
     }
     private static float score(float[] values,int index){
         if(values==null||index>=values.length||Float.isNaN(values[index])||values[index]<0||values[index]>1)return -1;

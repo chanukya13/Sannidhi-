@@ -1,4 +1,8 @@
 plugins { id 'com.android.application' }
+def nativeServiceOrigin = providers.environmentVariable('SANNIDHI_SERVICE_ORIGIN').getOrElse('').trim().replaceAll('/+$', '')
+if (nativeServiceOrigin && !(nativeServiceOrigin ==~ /https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?/)) {
+    throw new GradleException('SANNIDHI_SERVICE_ORIGIN must be an HTTPS origin')
+}
 android {
     namespace 'org.sannidhi.nativeapp'
     compileSdk 35
@@ -7,8 +11,9 @@ android {
         applicationId 'org.sannidhi.nativeapp'
         minSdk 26
         targetSdk 34
-        versionCode 19
-        versionName '2.5.2-native-test'
+        versionCode 20
+        versionName '2.5.3-native-test'
+        resValue 'string', 'native_service_origin', nativeServiceOrigin
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

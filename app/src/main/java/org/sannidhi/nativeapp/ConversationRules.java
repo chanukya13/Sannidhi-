@@ -5,6 +5,13 @@ import java.util.*;
  * Recognized phone actions retain their existing deterministic router. */
 final class ConversationRules {
     private static boolean has(String s,String... w){return VoiceRouter.has(s,w);}
+    static boolean cloudQuestion(String raw){
+        String s=VoiceRouter.norm(raw);
+        return question(raw)&&!PhoneNumberCommands.requested(raw)&&!VoiceRouter.isCallRequest(raw)
+            &&!NaturalCommands.messageRequest(s)&&!s.matches(".*(?:[0-9] *){6}.*")
+            &&!has(s,"otp","password","bank account","aadhaar","pan number","card number","pin code","contact number",
+                "ఓటీపీ","పాస్‌వర్డ్","ఆధార్","బ్యాంక్ ఖాతా","ओटीपी","पासवर्ड","आधार","बैंक खाता");
+    }
     static boolean question(String raw){
         String s=NaturalCommands.canonical(VoiceRouter.norm(raw));
         if(s.isEmpty()||NotificationCommands.requested(s))return false;
