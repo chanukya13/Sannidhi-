@@ -11,7 +11,7 @@ public final class VoiceRouter {
         SET_TIMER, TIMER_DURATION_NEEDED, DISMISS_ALARM, DISMISS_ALARM_TIME_NEEDED, SNOOZE_ALARM, DISMISS_EXPIRED_TIMERS,
         SHOW_ALARMS, MANAGE_ALARMS, SHOW_TIMERS, MANAGE_TIMERS, TELL_TIME, TELL_DATE, BATTERY,
         FLASHLIGHT, VOLUME, WIFI_SETTINGS, BLUETOOTH_SETTINGS, INTERNET_SETTINGS, CAMERA,
-        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS, ADD_ROUTINE, SHOW_ROUTINES, OPEN_ROUTINE, SHOW_HELP, SHOW_APPS, SHOW_CONTACTS, SHOW_WARNINGS, DISPLAY_SETTINGS, SET_THEME, WEB_SEARCH, MAP_SEARCH, ANSWER, CHECK_NOTIFICATIONS, CONTACT_NUMBER, OWN_NUMBER }
+        SHOW_MESSAGES, SHOW_CALLS, SHOW_SETTINGS, SHOW_HISTORY, SMS_DRAFT, WHATSAPP_DRAFT, MEDIA_VIDEO, MEDIA_MUSIC, MEDIA_CONTROL, PHOTO_CAPTURE, SHOW_PHOTOS, ADD_ROUTINE, SHOW_ROUTINES, OPEN_ROUTINE, SHOW_HELP, SHOW_APPS, SHOW_CONTACTS, SHOW_WARNINGS, DISPLAY_SETTINGS, SET_THEME, WEB_SEARCH, MAP_SEARCH, NEWS, ANSWER, CHECK_NOTIFICATIONS, CONTACT_NUMBER, OWN_NUMBER }
     public static final class Item {
         public final String id, label;
         public final List<String> aliases;
@@ -198,6 +198,9 @@ public final class VoiceRouter {
             }
         }
         if(requested!=null&&(requested.kind==Kind.SHOW_WARNINGS||requested.kind==Kind.WEB_SEARCH||requested.kind==Kind.MAP_SEARCH))return requested;
+        if(!has(active,"cancel")&&!NaturalCommands.messageRequest(s)&&!isCallRequest(s)&&!NotificationCommands.requested(s)){
+            Command news=NewsCommands.parse(s);if(news!=null)return news;
+        }
         if(!NaturalCommands.messageRequest(s)&&!has(s,"on youtube","from youtube","యూట్యూబ్‌లో","यूट्यूब पर")){
             Command clock=ClockCommands.manage(text,s);
             if(clock!=null)return isCallRequest(s)?new Command(Kind.AMBIGUOUS):clock;
@@ -292,7 +295,7 @@ public final class VoiceRouter {
         for(int i=0;i<texts.size();i++){
             if(i>0){
                 Command alternative=parse(texts.get(i),apps,contacts);Kind candidate=alternative.kind;
-                if(first.kind==Kind.ANSWER&&candidate==Kind.ANSWER)continue;
+                if((first.kind==Kind.ANSWER||first.kind==Kind.NEWS)&&candidate==Kind.ANSWER)continue;
                 if((first.kind==Kind.MEDIA_VIDEO||first.kind==Kind.MEDIA_MUSIC)&&candidate==first.kind&&first.target.equals(alternative.target)&&!first.message.isEmpty())continue;
                 // A clearly spoken recipe/tutorial wins over another
                 // hypothesis that merely lost the topic word. Explicit
