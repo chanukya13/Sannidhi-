@@ -119,13 +119,14 @@ final class EverydayCommands {
             if(seconds>0&&has(s,"in","after","later","తర్వాత","తరువాత","బాద్","बाद","में"))return cmd(Kind.SET_TIMER,Integer.toString(seconds));
             String local=time(text);return local.isEmpty()?cmd(Kind.ALARM_TIME_NEEDED):cmd(Kind.SET_ALARM,local);
         }
-        boolean alarm=has(s,ClockCommands.ALARM)||has(s,"wake me up","wake up at","wake me at","get me up at","నన్ను లేపు","లేపండి","లేపు","ఉదయం లేపు","nannu lepu","utha dena","उठा देना","जगा देना","जगाना");
+        boolean alarm=(has(s,ClockCommands.ALARM)&&ClockCommands.scheduleRequested(s))
+            ||has(s,"wake me up","wake up at","wake me at","get me up at","నన్ను లేపు","లేపండి","లేపు","ఉదయం లేపు","nannu lepu","utha dena","उठा देना","जगा देना","जगाना");
         if(alarm){
             int seconds=duration(text);
             if(seconds>0&&has(s,"in","after","from now","తర్వాత","తరువాత","बाद","में"))return cmd(Kind.SET_TIMER,Integer.toString(seconds));
             String local=time(text);return local.isEmpty()?cmd(Kind.ALARM_TIME_NEEDED):cmd(Kind.SET_ALARM,local);
         }
-        if(has(s,"timer","టైమర్","टाइमर","countdown")){
+        if(has(s,ClockCommands.TIMER)&&ClockCommands.scheduleRequested(s)){
             int seconds=duration(text);return seconds==0?cmd(Kind.TIMER_DURATION_NEEDED):cmd(Kind.SET_TIMER,Integer.toString(seconds));
         }
         boolean torch=has(s,"flashlight","flash light","torch","torchlight","torch light","టార్చ్","టార్చ్ లైట్","ఫ్లాష్ లైట్","లైట్","टॉर्च","फ्लैशलाइट");

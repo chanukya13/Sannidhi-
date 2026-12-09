@@ -48,7 +48,7 @@ test('native service fallbacks, private questions and official provider requests
   assert.equal((await post('answer', { ...ask, language: 'invalid' })).status, 400);
   assert.equal(requests.length, 0);
   assert.match((await (await post('answer', ask)).json()).answer, /చంద్రుడి/);
-  assert.equal(requests[0][0].pathname, '/v1beta/models/gemini-3.1-flash-lite:generateContent');
+  assert.equal(requests[0][0].pathname, '/v1beta/models/gemini-3.5-flash-lite:generateContent');
   assert.equal(requests[0][1].headers['x-goog-api-key'], 'test-gemini-key');
   assert.match(JSON.parse(requests[0][1].body).systemInstruction.parts[0].text, /Telugu/);
   assert.equal((await post('answer', { ...ask, text: 'Why is the sky blue?' })).status, 502);

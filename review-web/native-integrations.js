@@ -18,7 +18,7 @@ async function upstream(url, key, options, timeout) {
 }
 
 async function answer(question, language, key) {
-  const model = 'gemini-3.1-flash-lite';
+  const model = 'gemini-3.5-flash-lite';
   const result = await upstream(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, key, {
       method: 'POST',

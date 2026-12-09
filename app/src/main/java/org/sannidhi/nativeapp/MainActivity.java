@@ -381,8 +381,8 @@ public final class MainActivity extends Activity {
         input.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
         // These are advisory to the installed speech engine. Give natural
         // pauses more room where supported; do not execute partial guesses.
-        input.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1650L);
-        input.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1200L);
+        input.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,2200L);
+        input.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1650L);
         if(data.flag("offline",false))input.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
         return input;
     }
@@ -1962,7 +1962,7 @@ public final class MainActivity extends Activity {
         LinearLayout ai=makeSettingsPanel(list,"✦",l("సన్నిధి AI & వీడియోలు","सन्निधि AI और वीडियो","AI companion & videos"),l("ఫోన్‌లో ఉచిత AI, వీడియోలు","फ़ोन में मुफ़्त AI, वीडियो","Free on-device AI and video playback"));
         LinearLayout modelCard=card(ai);
         section(modelCard,l("సన్నిధితో మాట్లాడండి","सन्निधि से बात करें","Talk to Sannidhi"));
-        add(modelCard,text(l("మీకు సులభమైన భాషలో అడగండి. సన్నిధి తనంతట తానే AI వాడుతుంది. API కీ అవసరం లేదు.","जिस भाषा में आसानी हो, उसमें पूछिए। सन्निधि अपने आप AI इस्तेमाल करती है। API की की ज़रूरत नहीं है।","Ask in your preferred language. Sannidhi picks the AI automatically. No API key is needed."),16,GREEN,false),-2);
+        add(modelCard,text(l("మీకు సులభమైన భాషలో అడగండి. సన్నిధి తనంతట తానే AI వాడుతుంది. API కీ అవసరం లేదు.","जिस भाषा में आसानी हो, उसमें पूछिए। सन्निधि अपने आप AI इस्तेमाल करती है। API key डालने की ज़रूरत नहीं है।","Ask in your preferred language. Sannidhi picks the AI automatically. No API key is needed."),16,GREEN,false),-2);
         TextView nanoState=text(assistantState(),16,GREEN,true);add(modelCard,nanoState,-2);
         actionButton(modelCard,l("ఫోన్‌లో AI సిద్ధం చేయండి","फ़ोन पर AI तैयार करें","Prepare on-device AI"),()->offerDefaultAssistant(nanoState,null),GOLD);
         Runnable refreshState=new Runnable(){public void run(){if(!isFinishing()&&!isDestroyed()&&settings&&nanoState.isAttachedToWindow()){nanoState.setText(assistantState());ui.postDelayed(this,1500);}}};ui.postDelayed(refreshState,1500);

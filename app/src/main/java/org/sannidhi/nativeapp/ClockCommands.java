@@ -7,7 +7,7 @@ import static org.sannidhi.nativeapp.VoiceRouter.Kind;
 /** Clock actions with distinct verbs, even when Android needs to show its own UI. */
 final class ClockCommands {
     static final String[] ALARM={"alarm","alarms","అలారం","అలారమ్","अलार्म","अलारम","एलार्म"};
-    private static final String[] TIMER={"timer","timers","countdown","టైమర్","टाइमर"};
+    static final String[] TIMER={"timer","timers","countdown","టైమర్","टाइमर"};
     private static final String[] REMINDER={"reminder","reminders","గుర్తు","रिमाइंडर","याद दिलाना"};
     private static final String[] REMOVE={"cancel","remove","dismiss","delete","clear","disable","turn off","switch off","stop","off",
         "ఆపు","ఆపేయ్","ఆపండి","తీసేయ్","తీసేయి","తీసేయండి","తీసివేయి","రద్దు","ఆఫ్","aapu","teesey","teeseyi",
@@ -20,7 +20,8 @@ final class ClockCommands {
     static VoiceRouter.Command manage(String text,String words){
         boolean alarm=has(words,ALARM),timer=has(words,TIMER),reminder=has(words,REMINDER);
         if(!alarm&&!timer&&!reminder)return null;
-        // An explicit web/media request can contain a clock phrase as its search text.
+        if((alarm||timer)&&statusQuestion(words))return cmd(alarm?Kind.SHOW_ALARMS:Kind.SHOW_TIMERS);
+        if(reportedState(words))return cmd(alarm?Kind.SHOW_ALARMS:timer?Kind.SHOW_TIMERS:Kind.SHOW_ROUTINES);
         boolean remove=has(words,REMOVE),change=has(words,CHANGE),show=has(words,SHOW);
         boolean dated=has(words,"tomorrow","today","రేపు","ఈరోజు","कल","आज");
         boolean snooze=alarm&&has(words,"snooze","స్నూజ్","स्नूज़","स्नूज");
@@ -53,6 +54,18 @@ final class ClockCommands {
             if(!time.isEmpty())return cmd(Kind.DISMISS_ALARM,time);
         }
         return cmd(Kind.SHOW_ROUTINES);
+    }
+
+    private static boolean statusQuestion(String words){
+        return words.matches("^(?:what time|when (?:is|does|will)|which|do i have|have i set|did i set|(?:is|are|was) my|how much time).+")
+            ||has(words,"ఎన్ని గంటలకు అలారం","అలారం ఉందా","कितने बजे का अलार्म","अलार्म लगा है","टाइमर कितना बाकी");
+    }
+    private static boolean reportedState(String words){
+        return has(words,"alarm is set","alarm went off","alarm keeps going off","timer is already set","timer is running","timer went off");
+    }
+    static boolean scheduleRequested(String words){
+        return !reportedState(words)&&(has(words,SET)||has(words,"need a timer","need an alarm","want a timer","want an alarm")
+            ||words.matches("^(?:an? )?(?:alarm|timer|countdown) (?:at|for|in) .+"));
     }
 
     static VoiceRouter.Command parameter(Kind kind,List<String> transcripts,float[] scores,List<VoiceRouter.Item> apps,List<VoiceRouter.Item> contacts){

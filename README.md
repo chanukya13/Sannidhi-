@@ -83,7 +83,7 @@ origin. In GitHub Actions, this is a repository variable containing only the
 public origin. Keep both provider keys server-side. The static browser
 deployment does not host these endpoints.
 
-With that setup, the app uses Gemini 3.1 Flash-Lite for eligible questions
+With that setup, the app uses Gemini 3.5 Flash-Lite for eligible questions
 and the YouTube Data API for new video searches. Only the current eligible
 question or video query and its language are sent to the corresponding
 service. The app uses its built-in fallbacks when the server is unavailable

@@ -47,6 +47,12 @@ public final class ClockCommandsSelfTest {
         command("remove my alarm",Kind.DISMISS_ALARM_TIME_NEEDED,"");
         command("cancel the alarm at 9:99",Kind.DISMISS_ALARM_TIME_NEEDED,"");
         command("remove the alarm at 7 or 9",Kind.DISMISS_ALARM_TIME_NEEDED,"");
+        command("What time is my alarm?",Kind.SHOW_ALARMS,"");
+        command("Did I set an alarm at 9:30?",Kind.SHOW_ALARMS,"");
+        command("My alarm is set for 9:30",Kind.SHOW_ALARMS,"");
+        command("I think the alarm went off",Kind.SHOW_ALARMS,"");
+        command("How much time is left on the timer?",Kind.SHOW_TIMERS,"");
+        command("alarm at 9:30",Kind.SET_ALARM,"09:30");
         command("show my alarms",Kind.SHOW_ALARMS,"");
         command("delete all alarms",Kind.MANAGE_ALARMS,"");
         command("change my alarm from 9:30 to 10",Kind.MANAGE_ALARMS,"");
